@@ -19,7 +19,7 @@ public class SettingsModel : PageModel
     public bool IsManager => TeamSetupService.Role(CurrentUser.Role) == "Manager";
     [TempData] public string? Message { get; set; }
     public string Section { get; private set; } = "profile";
-    public static readonly string[] Sections = { "profile", "security", "notifications", "appearance", "audit" };
+    public static readonly string[] Sections = { "profile", "security", "appearance", "audit" };
     public string Setting(string key, string fallback) => Workspace.TryGetValue(key, out var v) ? v : fallback;
     private async Task<IActionResult?> Load(string? section)
     {
@@ -62,13 +62,5 @@ public class SettingsModel : PageModel
         pref.Theme = selectedTheme; pref.Language = language; pref.DateFormat = dateFormat;
         Audit("UserPreferences", before, $"{selectedTheme}|{language}|{dateFormat}|{pref.TaskAlerts}|{pref.ApprovalAlerts}|{pref.EmailAlerts}");
         await db.SaveChangesAsync(); return "Preferences saved. Your theme has been applied.";
-    });
-    public Task<IActionResult> OnPostNotificationPreferencesAsync(bool taskAlerts, bool approvalAlerts, bool emailAlerts) => Finish("notifications", async () => {
-        var pref = await db.UserPreferences.FirstOrDefaultAsync(x => x.UserId == CurrentUser.Id);
-        if (pref == null) { pref = new UserPreference { UserId = CurrentUser.Id }; db.UserPreferences.Add(pref); }
-        var before = $"{pref.TaskAlerts}|{pref.ApprovalAlerts}|{pref.EmailAlerts}";
-        pref.TaskAlerts = taskAlerts; pref.ApprovalAlerts = approvalAlerts; pref.EmailAlerts = emailAlerts;
-        Audit("UserPreferences.Notifications", before, $"{taskAlerts}|{approvalAlerts}|{emailAlerts}");
-        await db.SaveChangesAsync(); return "Notification preferences saved for future use.";
     });
 }

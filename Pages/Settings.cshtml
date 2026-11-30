@@ -19,9 +19,6 @@
 .pmt-settings .settings-wide{grid-column:1/-1}
 .pmt-settings form.preferences-form{grid-template-columns:repeat(2,minmax(0,1fr));max-width:900px}
 .pmt-settings .preferences-form .theme-field{grid-column:1/-1;max-width:440px}
-.pmt-settings .preferences-alerts{grid-column:1/-1;border:0;border-top:1px solid var(--qms-line,#e2e8f0);padding:12px 0 0;margin:8px 0 0;min-width:0}
-.pmt-settings .preferences-alerts legend{float:none;width:auto;font-size:1rem;font-weight:600;margin:0;padding:0 8px 0 0}
-.pmt-settings .preferences-alerts .check{margin:8px 0}
 @@media(max-width:780px){.pmt-settings .layout{grid-template-columns:1fr}.pmt-settings .nav{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px}}
 @@media(max-width:600px){.pmt-settings form,.pmt-settings form.preferences-form{grid-template-columns:1fr}.pmt-settings .panel{padding:12px}}
 </style>
@@ -30,7 +27,7 @@
 @if (!string.IsNullOrEmpty(Model.Message)) { <div class="notice" role="status">@Model.Message</div> }
 <div class="layout">
 <aside class="panel nav" aria-label="Settings sections">
-@foreach(var entry in new[]{("profile","My Profile"),("security","Security"),("notifications","Notifications"),("appearance","Appearance"),("audit","Audit & System")}) {
+@foreach(var entry in new[]{("profile","My Profile"),("security","Security"),("appearance","Appearance"),("audit","Audit & System")}) {
 <a asp-page="/Settings" asp-route-section="@entry.Item1" class="@(Model.Section == entry.Item1 ? "active" : "")">@entry.Item2</a>
 }
 </aside>
@@ -48,15 +45,6 @@
 <h2>Security</h2><p>Use the existing verified password recovery process to reset your password.</p>
 <a asp-page="/forgotpassword">Reset password with email verification</a>
 <p class="muted" style="margin-top:20px">Email changes, active-session management and two-factor login are not implemented in this release. SMTP secrets are never exposed here.</p>
- } else if(Model.Section == "notifications") {
-<h2>Notification Preferences</h2><p class="muted">Preferences are saved for future use. Automatic delivery based on these preferences is not yet implemented.</p>
-<form method="post" asp-page-handler="NotificationPreferences" class="preferences-form">
-<fieldset class="preferences-alerts"><legend>Notification preferences</legend>
-<div class="check"><input type="checkbox" id="taskAlerts" name="taskAlerts" value="true" checked="@Model.Preferences.TaskAlerts" /><label for="taskAlerts">Task alerts</label></div>
-<div class="check"><input type="checkbox" id="approvalAlerts" name="approvalAlerts" value="true" checked="@Model.Preferences.ApprovalAlerts" /><label for="approvalAlerts">Approval alerts</label></div>
-<div class="check"><input type="checkbox" id="emailAlerts" name="emailAlerts" value="true" checked="@Model.Preferences.EmailAlerts" /><label for="emailAlerts">Email alerts</label></div>
-</fieldset>
-<button class="btn-save" type="submit">Save Preferences</button></form>
 } else if(Model.Section == "appearance") {
 <h2>Appearance &amp; Preferences</h2><p class="muted">Customize your portal theme, language and date format. System follows your device appearance.</p>
 <form method="post" asp-page-handler="Preferences" class="preferences-form">
