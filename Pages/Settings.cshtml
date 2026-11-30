@@ -30,7 +30,7 @@
 @if (!string.IsNullOrEmpty(Model.Message)) { <div class="notice" role="status">@Model.Message</div> }
 <div class="layout">
 <aside class="panel nav" aria-label="Settings sections">
-@foreach(var entry in new[]{("profile","My Profile"),("security","Security"),("notifications","Notifications"),("appearance","Appearance"),("schedule","Work Schedule"),("timesheets","Timesheet Rules"),("project","Project Settings"),("access","Roles & Access"),("audit","Audit & System")}) {
+@foreach(var entry in new[]{("profile","My Profile"),("security","Security"),("notifications","Notifications"),("appearance","Appearance"),("audit","Audit & System")}) {
 <a asp-page="/Settings" asp-route-section="@entry.Item1" class="@(Model.Section == entry.Item1 ? "active" : "")">@entry.Item2</a>
 }
 </aside>
@@ -48,45 +48,22 @@
 <h2>Security</h2><p>Use the existing verified password recovery process to reset your password.</p>
 <a asp-page="/forgotpassword">Reset password with email verification</a>
 <p class="muted" style="margin-top:20px">Email changes, active-session management and two-factor login are not implemented in this release. SMTP secrets are never exposed here.</p>
-} else if(Model.Section == "notifications" || Model.Section == "appearance") {
-<h2>@(Model.Section == "notifications" ? "Notification Preferences" : "Appearance & Preferences")</h2>
-<p class="muted">Save your preferred theme to use it across the portal. System follows your device’s appearance. Notification delivery preferences are saved for future use.</p>
-<form method="post" asp-page-handler="Preferences" class="preferences-form">
-<div class="settings-field theme-field"><label for="theme">Theme</label><select id="theme" name="theme"><option value="Light" selected="@(Model.Preferences.Theme == "Light")">Light (White)</option><option value="Dark" selected="@(Model.Preferences.Theme == "Dark")">Dark (Black)</option><option value="System" selected="@(Model.Preferences.Theme == "System")">System default</option></select></div>
-<div class="settings-field"><label for="language">Language</label><select id="language" name="language"><option>English</option></select></div>
-<div class="settings-field"><label for="dateFormat">Date format</label><select id="dateFormat" name="dateFormat"><option selected="@(Model.Preferences.DateFormat == "dd-MM-yyyy")">dd-MM-yyyy</option><option selected="@(Model.Preferences.DateFormat == "MM/dd/yyyy")">MM/dd/yyyy</option><option selected="@(Model.Preferences.DateFormat == "yyyy-MM-dd")">yyyy-MM-dd</option></select></div>
+ } else if(Model.Section == "notifications") {
+<h2>Notification Preferences</h2><p class="muted">Preferences are saved for future use. Automatic delivery based on these preferences is not yet implemented.</p>
+<form method="post" asp-page-handler="NotificationPreferences" class="preferences-form">
 <fieldset class="preferences-alerts"><legend>Notification preferences</legend>
 <div class="check"><input type="checkbox" id="taskAlerts" name="taskAlerts" value="true" checked="@Model.Preferences.TaskAlerts" /><label for="taskAlerts">Task alerts</label></div>
 <div class="check"><input type="checkbox" id="approvalAlerts" name="approvalAlerts" value="true" checked="@Model.Preferences.ApprovalAlerts" /><label for="approvalAlerts">Approval alerts</label></div>
 <div class="check"><input type="checkbox" id="emailAlerts" name="emailAlerts" value="true" checked="@Model.Preferences.EmailAlerts" /><label for="emailAlerts">Email alerts</label></div>
 </fieldset>
 <button class="btn-save" type="submit">Save Preferences</button></form>
-} else if(Model.Section == "schedule") {
-<h2>Work Schedule</h2><p class="muted">Organization-wide schedule (Admin only). Current Timesheets timer logic is still fixed at 9–6 with lunch 1–2.</p>
-@if(Model.IsAdmin) {<form method="post" asp-page-handler="Schedule">
-<div class="settings-field"><label>Office start</label><input type="time" name="officeStart" value="@Model.Setting("Schedule.OfficeStart","09:00")" required /></div>
-<div class="settings-field"><label>Office end</label><input type="time" name="officeEnd" value="@Model.Setting("Schedule.OfficeEnd","18:00")" required /></div>
-<div class="settings-field"><label>Lunch start</label><input type="time" name="lunchStart" value="@Model.Setting("Schedule.LunchStart","13:00")" required /></div>
-<div class="settings-field"><label>Lunch end</label><input type="time" name="lunchEnd" value="@Model.Setting("Schedule.LunchEnd","14:00")" required /></div>
-<div class="settings-field"><label>Timezone</label><select name="timezone"><option value="Asia/Kolkata">Asia/Kolkata (IST)</option></select></div>
-<button class="btn-save" type="submit">Save Schedule</button></form>}
-else {<div class="readonly">@Model.Setting("Schedule.OfficeStart","09:00") – @Model.Setting("Schedule.OfficeEnd","18:00"), lunch @Model.Setting("Schedule.LunchStart","13:00") – @Model.Setting("Schedule.LunchEnd","14:00") (IST)</div>}
-} else if(Model.Section == "timesheets") {
-<h2>Timesheet Rules</h2><p class="muted">Configuration values for future policy integration; current Timesheets enforcement remains unchanged.</p>
-@if(Model.IsAdmin) {<form method="post" asp-page-handler="TimesheetRules">
-<div class="check"><input type="checkbox" name="requireApproval" value="true" checked="@(Model.Setting("Timesheets.RequireApproval","True") == "True")" /><label>Require approval</label></div>
-<div class="check"><input type="checkbox" name="preventOverlaps" value="true" checked="@(Model.Setting("Timesheets.PreventOverlaps","True") == "True")" /><label>Prevent overlapping entries</label></div>
-<div class="settings-field"><label>Monthly submission day</label><input type="number" min="1" max="31" name="submissionDay" value="@Model.Setting("Timesheets.SubmissionDay","25")" /></div>
-<button class="btn-save" type="submit">Save Timesheet Rules</button></form>}
-else {<div class="readonly">Approval: @Model.Setting("Timesheets.RequireApproval","True") · Prevent overlaps: @Model.Setting("Timesheets.PreventOverlaps","True") · Submission day: @Model.Setting("Timesheets.SubmissionDay","25")</div>}
-} else if(Model.Section == "project") {
-<h2>Project Settings</h2><p class="muted">Workspace metadata; does not rename existing project files or change workflow logic.</p>
-@if(Model.IsAdmin) {<form method="post" asp-page-handler="Project"><div class="settings-field"><label>Workspace name</label><input name="projectName" maxlength="100" required value="@Model.Setting("Project.Name","Project Management Tool")" /></div>
-<div class="settings-field settings-wide"><label>Description</label><textarea name="description" maxlength="500" rows="4">@Model.Setting("Project.Description","")</textarea></div><button class="btn-save" type="submit">Save Project Settings</button></form>}
-else {<div class="readonly">@Model.Setting("Project.Name","Project Management Tool")</div>}
-} else if(Model.Section == "access") {
-<h2>Roles & Access</h2><p>Role assignments and department access are managed through the existing Manage Users module.</p>
-@if(Model.IsAdmin){<a asp-page="/ManageUsers">Open Manage Users</a>} else {<p class="muted">Only Admin can manage roles and privileges.</p>}
+} else if(Model.Section == "appearance") {
+<h2>Appearance &amp; Preferences</h2><p class="muted">Customize your portal theme, language and date format. System follows your device appearance.</p>
+<form method="post" asp-page-handler="Preferences" class="preferences-form">
+<div class="settings-field theme-field"><label for="theme">Theme</label><select id="theme" name="theme"><option value="Light" selected="@(Model.Preferences.Theme == "Light")">Light (White)</option><option value="Dark" selected="@(Model.Preferences.Theme == "Dark")">Dark (Black)</option><option value="System" selected="@(Model.Preferences.Theme == "System")">System default</option></select></div>
+<div class="settings-field"><label for="language">Language</label><select id="language" name="language"><option>English</option></select></div>
+<div class="settings-field"><label for="dateFormat">Date format</label><select id="dateFormat" name="dateFormat"><option selected="@(Model.Preferences.DateFormat == "dd-MM-yyyy")">dd-MM-yyyy</option><option selected="@(Model.Preferences.DateFormat == "MM/dd/yyyy")">MM/dd/yyyy</option><option selected="@(Model.Preferences.DateFormat == "yyyy-MM-dd")">yyyy-MM-dd</option></select></div>
+<button class="btn-save" type="submit">Save Preferences</button></form>
 } else if(Model.Section == "audit") {
 <h2>Audit & System</h2>
 @if(Model.IsAdmin) {<p class="muted">Latest 75 settings changes, shown with UTC timestamps.</p><div style="overflow-x:auto"><table><thead><tr><th>UTC</th><th>Actor ID</th><th>Setting</th><th>Previous</th><th>New</th></tr></thead><tbody>

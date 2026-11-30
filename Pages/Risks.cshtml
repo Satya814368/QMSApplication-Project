@@ -28,5 +28,5 @@
 <div class="card p-3"><h2 class="h5">Register (@Model.Rows.Count)</h2><partial name="_RiskRows" model="Model.Rows"/></div>
 @if(Model.History.Count > 0){<div class="card p-3 mt-3"><h2 class="h5">Audit history</h2>@foreach(var h in Model.History){<details><summary>@h.AtUtc.ToString("u") — @h.Actor</summary><p>Before: @h.BeforeJson</p><p>After: @h.AfterJson</p></details>}</div>}
 
-<div class="card p-3 mt-3"><h2 class="h5">Risk assessment matrix</h2><div class="table-responsive"><table class="table table-bordered text-center"><thead><tr><th>Probability / Impact</th>@for(int i=1;i<=5;i++){<th>@i</th>}</tr></thead><tbody>@for(int p=5;p>=1;p--){<tr><th>@p</th>@for(int i=1;i<=5;i++){var score=p*i;var color=score>=15?"danger":score>=10?"warning":score>=5?"info":"success";<td><span class="badge bg-@color">@score</span></td>}</tr>}</tbody></table></div><p class="small">Low 1–4 · Medium 5–9 · High 10–14 · Critical 15–25</p></div>
+<div class="card p-3 mt-3"><div class="d-flex flex-wrap align-items-center gap-3"><strong>Risk classification</strong><span class="badge bg-success">Low 1–4</span><span class="badge bg-info text-dark">Medium 5–9</span><span class="badge bg-warning text-dark">High 10–14</span><span class="badge bg-danger">Critical 15–25</span></div></div>
 @section Scripts {<script src="~/js/risks-phase2.js" asp-append-version="true"></script>}

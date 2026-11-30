@@ -19,7 +19,7 @@ public class SettingsModel : PageModel
     public bool IsManager => TeamSetupService.Role(CurrentUser.Role) == "Manager";
     [TempData] public string? Message { get; set; }
     public string Section { get; private set; } = "profile";
-    public static readonly string[] Sections = { "profile", "security", "notifications", "appearance", "schedule", "timesheets", "project", "access", "audit" };
+    public static readonly string[] Sections = { "profile", "security", "notifications", "appearance", "audit" };
     public string Setting(string key, string fallback) => Workspace.TryGetValue(key, out var v) ? v : fallback;
     private async Task<IActionResult?> Load(string? section)
     {
@@ -53,40 +53,22 @@ public class SettingsModel : PageModel
         await db.SaveChangesAsync(); HttpContext.Session.SetString("LoggedInUser", fullName);
         return "Profile saved.";
     });
-    public Task<IActionResult> OnPostPreferencesAsync(string theme, string language, string dateFormat, bool taskAlerts, bool approvalAlerts, bool emailAlerts) => Finish("appearance", async () => {
+    public Task<IActionResult> OnPostPreferencesAsync(string theme, string language, string dateFormat) => Finish("appearance", async () => {
         var selectedTheme = PortalTheme.Normalize(theme);
         if (selectedTheme == null || !new[]{"English"}.Contains(language) || !new[]{"dd-MM-yyyy","MM/dd/yyyy","yyyy-MM-dd"}.Contains(dateFormat)) return "Invalid preference selection.";
         var pref = await db.UserPreferences.FirstOrDefaultAsync(x => x.UserId == CurrentUser.Id);
         if (pref == null) { pref = new UserPreference { UserId = CurrentUser.Id }; db.UserPreferences.Add(pref); }
         var before = $"{pref.Theme}|{pref.Language}|{pref.DateFormat}|{pref.TaskAlerts}|{pref.ApprovalAlerts}|{pref.EmailAlerts}";
-        pref.Theme = selectedTheme; pref.Language = language; pref.DateFormat = dateFormat; pref.TaskAlerts = taskAlerts; pref.ApprovalAlerts = approvalAlerts; pref.EmailAlerts = emailAlerts;
-        Audit("UserPreferences", before, $"{selectedTheme}|{language}|{dateFormat}|{taskAlerts}|{approvalAlerts}|{emailAlerts}");
+        pref.Theme = selectedTheme; pref.Language = language; pref.DateFormat = dateFormat;
+        Audit("UserPreferences", before, $"{selectedTheme}|{language}|{dateFormat}|{pref.TaskAlerts}|{pref.ApprovalAlerts}|{pref.EmailAlerts}");
         await db.SaveChangesAsync(); return "Preferences saved. Your theme has been applied.";
     });
-    private async Task<string> SaveAdminSettings(string prefix, Dictionary<string,string> changes)
-    {
-        if (!IsAdmin) return "Only Admin can change organization settings.";
-        foreach (var pair in changes) {
-            var key = prefix + "." + pair.Key;
-            var setting = await db.WorkspaceSettings.FindAsync(key);
-            if (setting == null) { setting = new WorkspaceSetting { Key = key }; db.WorkspaceSettings.Add(setting); }
-            if (setting.Value == pair.Value) continue;
-            Audit(key, setting.Value, pair.Value);
-            setting.Value = pair.Value; setting.UpdatedById = CurrentUser.Id; setting.UpdatedUtc = DateTime.UtcNow;
-        }
-        await db.SaveChangesAsync(); return "Settings saved. Existing Timesheets calculations still use their current fixed office-hours rules until explicitly integrated.";
-    }
-    public Task<IActionResult> OnPostScheduleAsync(string officeStart, string officeEnd, string lunchStart, string lunchEnd, string timezone) => Finish("schedule", async () => {
-        if (!TimeSpan.TryParse(officeStart, out var a) || !TimeSpan.TryParse(officeEnd, out var b) || !TimeSpan.TryParse(lunchStart, out var c) || !TimeSpan.TryParse(lunchEnd, out var d) || !(a < c && c < d && d < b) || b-a > TimeSpan.FromHours(24) || timezone != "Asia/Kolkata") return "Invalid schedule.";
-        return await SaveAdminSettings("Schedule", new() { ["OfficeStart"] = officeStart, ["OfficeEnd"] = officeEnd, ["LunchStart"] = lunchStart, ["LunchEnd"] = lunchEnd, ["Timezone"] = timezone });
-    });
-    public Task<IActionResult> OnPostTimesheetRulesAsync(bool requireApproval, bool preventOverlaps, int submissionDay) => Finish("timesheets", async () => {
-        if (submissionDay is < 1 or > 31) return "Invalid submission day.";
-        return await SaveAdminSettings("Timesheets", new() { ["RequireApproval"] = requireApproval.ToString(), ["PreventOverlaps"] = preventOverlaps.ToString(), ["SubmissionDay"] = submissionDay.ToString() });
-    });
-    public Task<IActionResult> OnPostProjectAsync(string projectName, string? description) => Finish("project", async () => {
-        projectName = (projectName ?? "").Trim(); description = (description ?? "").Trim();
-        if (projectName.Length is < 3 or > 100 || description.Length > 500) return "Project name must be 3–100 characters; description at most 500.";
-        return await SaveAdminSettings("Project", new() { ["Name"] = projectName, ["Description"] = description });
+    public Task<IActionResult> OnPostNotificationPreferencesAsync(bool taskAlerts, bool approvalAlerts, bool emailAlerts) => Finish("notifications", async () => {
+        var pref = await db.UserPreferences.FirstOrDefaultAsync(x => x.UserId == CurrentUser.Id);
+        if (pref == null) { pref = new UserPreference { UserId = CurrentUser.Id }; db.UserPreferences.Add(pref); }
+        var before = $"{pref.TaskAlerts}|{pref.ApprovalAlerts}|{pref.EmailAlerts}";
+        pref.TaskAlerts = taskAlerts; pref.ApprovalAlerts = approvalAlerts; pref.EmailAlerts = emailAlerts;
+        Audit("UserPreferences.Notifications", before, $"{taskAlerts}|{approvalAlerts}|{emailAlerts}");
+        await db.SaveChangesAsync(); return "Notification preferences saved for future use.";
     });
 }

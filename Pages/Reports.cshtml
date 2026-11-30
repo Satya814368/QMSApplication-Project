@@ -4,6 +4,25 @@
 <style>
 .pmt-reports{width:100%;max-width:none;margin:0}.pmt-reports .report-heading{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px}.pmt-reports .report-tabs{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}.pmt-reports .report-tabs a{padding:10px 15px;border:1px solid #dbe3ed;border-radius:9px;text-decoration:none;color:#344563}.pmt-reports .report-tabs a.active{background:#164a9e;color:white;border-color:#164a9e}.pmt-reports .metric-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:12px 0}.pmt-reports .metric{border:1px solid #e2e8f0;border-radius:12px;background:white;padding:14px}.pmt-reports .metric strong{display:block;font-size:1.7rem;color:#153c7a}.pmt-reports .muted{color:#64748b}.pmt-reports .report-panel{background:white;border:1px solid #e2e8f0;border-radius:12px;padding:14px;margin-top:12px}.pmt-reports .report-filters{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;align-items:end}.pmt-reports .report-filters label{display:block;font-size:.85rem;font-weight:600;margin-bottom:5px}.pmt-reports .bar{height:9px;border-radius:12px;background:#e2e8f0;overflow:hidden;min-width:65px}.pmt-reports .bar span{height:100%;display:block;background:#2563eb}.pmt-reports .table{font-size:.91rem}.pmt-reports .table td{vertical-align:middle}.pmt-reports .empty{padding:12px;text-align:center;color:#64748b}@@media(max-width:900px){.pmt-reports .metric-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.pmt-reports .report-filters{grid-template-columns:repeat(2,minmax(0,1fr))}}@@media(max-width:540px){.pmt-reports .metric-grid{grid-template-columns:1fr}}
 .pmt-reports .pmt-chart{display:flex;gap:12px;align-items:end;min-height:0;padding:8px 8px 0;border-bottom:1px solid #cbd5e1;overflow-x:auto}.pmt-reports .pmt-chart-group{flex:1;min-width:66px;text-align:center;display:flex;flex-direction:column;gap:5px}.pmt-reports .pmt-bars{height:120px;display:flex;justify-content:center;align-items:end;gap:4px}.pmt-reports .pmt-bars span{display:block;width:35%;min-height:0;border-radius:5px 5px 0 0}.pmt-reports .pmt-bar-plan{background:#397ce6}.pmt-reports .pmt-bar-actual{background:#2f9d67}@@media print{.pmt-reports .report-tabs,.pmt-reports .report-filters,.pmt-reports .btn{display:none!important}}
+@@media screen { .management-print-brand { display:none; } }
+@@media print {
+  @@page { size:A4 portrait; margin:12mm; }
+  .qms-skip-link { display:none!important; }
+  .pmt-reports:has(.management-review) .report-heading { display:none!important; }
+  .management-review { color:#172033!important; font-size:10pt; }
+  .management-review .report-panel { background:white!important; color:#172033!important; border:0!important; border-radius:0; padding:6px 0; margin-top:6px; box-shadow:none!important; }
+  .management-review .muted { color:#475569!important; }
+  .management-review h2,.management-review h3 { break-after:avoid; color:#172033!important; }
+  .management-review p { margin-bottom:6px; }
+  .management-review .row.g-3 { display:grid!important; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; margin:0; }
+  .management-review .row.g-3 > div { width:auto!important; padding:0; margin:0; }
+  .management-review .table-responsive { overflow:visible!important; }
+  .management-review table { width:100%; font-size:9pt!important; }
+  .management-review table th,.management-review table td { padding:4px!important; color:#172033!important; background:white!important; overflow-wrap:anywhere; }
+  .management-review thead { display:table-header-group; }
+  .management-review tr { break-inside:avoid; }
+  .management-print-brand { display:block; margin-bottom:8px; }
+}
 </style>
 <div class="pmt-reports">
   <div class="report-heading"><div><h1 class="h3 mb-1">Reports &amp; Analytics</h1><p class="muted mb-0">Delivery, workflow, timesheets and audit insights · @Model.ScopeLabel</p></div>
@@ -51,9 +70,10 @@
   }
   @if(Model.Section == "management") {
   <article class="management-review">
+    <div class="management-print-brand"><img src="~/iray-logo.png" alt="i-ray" width="142" height="45" /></div>
     <header class="report-panel">
       <div class="d-flex flex-wrap justify-content-between align-items-start gap-3">
-        <div><p class="muted small mb-1">PROJECT MANAGEMENT TOOL · MANAGEMENT REVIEW</p><h2 class="h4 mb-2">Delivery &amp; operational review</h2><p class="mb-1"><strong>Scope:</strong> @Model.ScopeLabel</p><p class="mb-1"><strong>Target-date filter:</strong> @(Model.From?.ToString("dd MMM yyyy") ?? "All dates") – @(Model.To?.ToString("dd MMM yyyy") ?? "All dates")</p><p class="muted small mb-0">Generated (UTC): @DateTime.UtcNow.ToString("dd MMM yyyy HH:mm")</p></div>
+        <div><p class="muted small mb-1">PROJECT MANAGEMENT TOOL · MANAGEMENT REVIEW</p><h2 class="h4 mb-2">Delivery &amp; operational review</h2><p class="mb-1"><strong>Scope:</strong> @Model.ScopeLabel</p><p class="mb-1"><strong>Target-date filter:</strong> @(Model.From?.ToString("dd MMM yyyy") ?? "All dates") – @(Model.To?.ToString("dd MMM yyyy") ?? "All dates")</p><p class="muted small mb-0">Generated (IST): @DateTime.UtcNow.AddMinutes(330).ToString("dd MMM yyyy HH:mm")</p></div>
         <button class="btn btn-outline-primary" type="button" onclick="window.print()">Print / Save as PDF</button>
       </div>
       <p class="muted small mt-3 mb-0">This is a live, filtered operational snapshot, not a formally approved meeting record. Date filters select deliverables by target date; timesheet figures use entry start dates.</p>
@@ -78,12 +98,7 @@
       </tbody></table></div>}
       <p class="mt-3 mb-0">Pending timesheet approvals: <strong>@Model.PendingApprovals</strong>. Review the Timesheets section for entry details.</p>
     </section>
-    <section class="report-panel"><h3 class="h5">4. Capacity and time allocation</h3>
-      <p><strong>@(Math.Round(Model.TotalLoggedMinutes / 60m, 1)) hours</strong> logged across authorized entries; <strong>@Model.ApprovedTimeEntries</strong> entries approved.</p>
-      <div class="table-responsive"><table class="table table-sm"><thead><tr><th>Activity</th><th>Logged hours</th></tr></thead><tbody>@foreach(var k in Model.TimeKinds){<tr><td>@k.Name</td><td>@(Math.Round(k.Minutes / 60m, 1))</td></tr>}</tbody></table></div>
-      <p class="muted small mb-0">Logged time is not an employee productivity score; working-day capacity and approved leave are not calculated here.</p>
-    </section>
-    <section class="report-panel"><h3 class="h5">5. Follow-up and management decisions</h3>
+    <section class="report-panel"><h3 class="h5">4. Follow-up and management decisions</h3>
       <p class="muted">The following are review prompts derived from live records, not recorded approvals or assigned corrective actions.</p>
       <div class="table-responsive"><table class="table"><thead><tr><th>Review item</th><th>Evidence</th><th>Suggested follow-up</th><th>Decision / owner / due date</th></tr></thead><tbody>
       <tr><td>Overdue deliverables</td><td>@Model.DelayedCount open overdue</td><td>Confirm causes and revised dates with responsible assignees</td><td>To be recorded in management meeting</td></tr>
