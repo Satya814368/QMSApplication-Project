@@ -15,12 +15,14 @@ public class TimesheetsModel : PageModel
     public List<TimeEntry> Entries { get; private set; } = new();
     public List<DeliverableTarget> Targets { get; private set; } = new();
     public List<PortalUser> Employees { get; private set; } = new();
+    public bool CanReviewEntry(TimeEntry entry) => CanReview && entry.UserId != actor.Id &&
+        entry.Status == "Submitted" && entry.EndUtc.HasValue && Employees.Any(u => u.Id == entry.UserId);
     public TimeEntry? Active => Entries.FirstOrDefault(e => e.UserId == actor.Id && e.EndUtc == null);
     public long MyId => actor.Id;
     public string RoleName => TeamSetupService.Role(actor.Role);
     public string? Notice => TempData["TimeNotice"] as string;
     public static DateTime Local(DateTime utc) => TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(utc, DateTimeKind.Utc), IndiaZone);
-    private static readonly TimeZoneInfo IndiaZone = TimeZoneInfo.FindSystemTimeZoneById("Asia/Kolkata");
+    private static readonly TimeZoneInfo IndiaZone = TaskTimerService.OfficeTimeZone;
     private static int WorkMinutes(DateTime fromUtc, DateTime toUtc)
     {
         var from = Local(fromUtc); var to = Local(toUtc);
@@ -53,6 +55,18 @@ public class TimesheetsModel : PageModel
         }
         return q.Where(u => u.Id == actor.Id);
     }
+    private IQueryable<TimeEntry> VisibleEntries()
+    {
+        var entries = db.TimeEntries.AsQueryable();
+        if (RoleName == "Admin") return entries;
+        if (!CanReview) return entries.Where(e => e.UserId == actor.Id);
+
+        // Use the team that owns the work, even after the worker transfers out.
+        var visibleTargets = new AccessService(db).Targets(actor).Select(t => t.Id);
+        var visibleUsers = ScopedUsers().Select(u => u.Id);
+        return entries.Where(e => e.UserId == actor.Id ||
+            (e.TargetId.HasValue ? visibleTargets.Contains(e.TargetId.Value) : visibleUsers.Contains(e.UserId)));
+    }
     private async Task<IActionResult?> Prepare()
     {
         var found = await new AccessService(db).Current(HttpContext);
@@ -62,9 +76,9 @@ public class TimesheetsModel : PageModel
         IsManager = RoleName is "Admin" or "Manager";
         CanReview = RoleName is "Admin" or "Manager" or "Team Lead";
         Employees = await ScopedUsers().AsNoTracking().OrderBy(x => x.FullName).ToListAsync();
-        var ids = Employees.Select(x => x.Id).ToArray();
-        Entries = await db.TimeEntries.AsNoTracking().Include(x => x.User).Include(x => x.Target).ThenInclude(x => x!.Task)
-            .Where(x => ids.Contains(x.UserId)).OrderByDescending(x => x.StartUtc).Take(250).ToListAsync();
+        Entries = await VisibleEntries().AsNoTracking().Include(x => x.User).Include(x => x.Target).ThenInclude(x => x!.Task)
+            .Include(x => x.Target).ThenInclude(x => x!.Steps)
+            .OrderBy(x => x.EndUtc != null).ThenByDescending(x => x.StartUtc).Take(250).ToListAsync();
         Targets = await db.DeliverableTargets.AsNoTracking().Include(x => x.Task)
             .Where(x => x.AssignedUserId == actor.Id && !x.IsCancelled).OrderBy(x => x.TargetNumber).ToListAsync();
         return null;
@@ -80,12 +94,8 @@ public class TimesheetsModel : PageModel
     private void Audit(TimeEntry entry, string action, string details = "") => db.TimeEntryAudits.Add(new TimeEntryAudit { EntryId = entry.Id, ActorId = actor.Id, Action = action, Details = details, AtUtc = DateTime.UtcNow });
     public Task<IActionResult> OnPostStartAsync(long targetId) => Update(async () =>
     {
-        if (await db.TimeEntries.AnyAsync(x => x.UserId == actor.Id && x.EndUtc == null)) return "End your current timer first.";
-        if (!await db.DeliverableTargets.AnyAsync(x => x.Id == targetId && x.AssignedUserId == actor.Id && !x.IsCancelled)) return "Task is not assigned to you.";
-        var now = DateTime.UtcNow; var local = Local(now).TimeOfDay;
-        if (local < TimeSpan.FromHours(9) || local >= TimeSpan.FromHours(18) || (local >= TimeSpan.FromHours(13) && local < TimeSpan.FromHours(14))) return "Start time must be within office working hours, excluding lunch.";
-        var entry = new TimeEntry { UserId = actor.Id, TargetId = targetId, Kind = "Task", StartUtc = now, CreatedUtc = now, CreatedById = actor.Id };
-        db.TimeEntries.Add(entry); await db.SaveChangesAsync(); Audit(entry, "Start"); await db.SaveChangesAsync(); return null;
+        if (!ModelState.IsValid) return "Select a valid task.";
+        return await new TaskTimerService(db).StartAsync(actor, targetId, DateTime.UtcNow);
     });
     public Task<IActionResult> OnPostStopAsync(long entryId) => Update(async () =>
     {
@@ -120,8 +130,8 @@ public class TimesheetsModel : PageModel
     public Task<IActionResult> OnPostReviewAsync(long entryId, bool approve, string? comment) => Update(async () =>
     {
         if (!CanReview) return "You do not have approval permission.";
-        var e = await db.TimeEntries.SingleOrDefaultAsync(x => x.Id == entryId && x.Status == "Submitted" && x.EndUtc != null);
-        if (e == null || e.UserId == actor.Id || !await ScopedUsers().AnyAsync(x => x.Id == e.UserId)) return "Timesheet not available for approval.";
+        var e = await VisibleEntries().SingleOrDefaultAsync(x => x.Id == entryId && x.UserId != actor.Id && x.Status == "Submitted" && x.EndUtc != null);
+        if (e == null || !CanReviewEntry(e)) return "Timesheet not available for approval.";
         e.Status = approve ? "Approved" : "Rejected"; e.ReviewedUtc = DateTime.UtcNow; e.ReviewedById = actor.Id; e.ReviewComment = (comment ?? "")[..Math.Min((comment ?? "").Length, 500)];
         Audit(e, approve ? "Approve" : "Reject", e.ReviewComment); await db.SaveChangesAsync(); return null;
     });

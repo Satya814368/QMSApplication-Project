@@ -2,6 +2,7 @@ using System.Data;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using QMSApplication.Models;
+using QMSApplication.Security;
 
 namespace QMSApplication.Data;
 
@@ -17,8 +18,44 @@ public sealed class TeamSetupService
     };
     public IQueryable<Team> ManagedTeams(PortalUser actor)
     {
-        return new QMSApplication.Security.AccessService(_db).ManagedTeams(actor);
+        return new AccessService(_db).ManagedTeams(actor);
     }
+
+    public IQueryable<Team> PeopleManagementTeams(PortalUser actor) =>
+        new AccessService(_db).PeopleManagementTeams(actor);
+
+    public IQueryable<Team> TeamDeletionScope(PortalUser actor)
+    {
+        var role = Role(actor.Role);
+        return _db.Teams.Where(t => actor.IsActive && actor.IsApproved &&
+            (role == "Admin" || (role == "Manager" && actor.DepartmentId.HasValue &&
+             t.DepartmentId == actor.DepartmentId &&
+             _db.TeamManagers.Any(m => m.TeamId == t.Id && m.UserId == actor.Id))));
+    }
+
+    public Task<string?> DeleteTeam(string actor, long teamId, Guid version, string confirmation, string reason) =>
+        Run(actor, async user =>
+        {
+            var team = await TeamDeletionScope(user).SingleOrDefaultAsync(t => t.Id == teamId);
+            if (team == null) return "Only Admin or the assigned Manager in this department can delete this team.";
+            if (team.Version != version) return "The team changed. Refresh before deleting.";
+            if (!string.Equals(confirmation.Trim(), team.Name, StringComparison.Ordinal))
+                return "Type the exact team name to confirm deletion.";
+            if (string.IsNullOrWhiteSpace(reason) || reason.Length > 500)
+                return "Enter a deletion reason of up to 500 characters.";
+            if (await _db.MDRecords.AnyAsync(r => r.TeamId == teamId) ||
+                await _db.RiskIssues.AnyAsync(r => r.TeamId == teamId))
+                return "This team owns deliverables or risk and issue records. Keep the team to preserve access to its work.";
+
+            var members = await _db.TeamMemberships.Where(m => m.TeamId == teamId).ToListAsync();
+            var managers = await _db.TeamManagers.Where(m => m.TeamId == teamId).ToListAsync();
+            Audit(user, "Team deleted", new { TeamId = team.Id, team.Name, team.DepartmentId, team.LeadUserId,
+                MemberIds = members.Select(m => m.UserId), ManagerIds = managers.Select(m => m.UserId), Reason = reason.Trim() });
+            _db.TeamMemberships.RemoveRange(members);
+            _db.TeamManagers.RemoveRange(managers);
+            _db.Teams.Remove(team);
+            return null;
+        });
 
     private async Task<string?> Run(string username, Func<PortalUser, Task<string?>> change)
     {
@@ -55,8 +92,9 @@ public sealed class TeamSetupService
     public Task<string?> SetLead(string actor, long teamId, long? leadId, Guid version) => Run(actor, async user =>
     {
         if (Role(user.Role) is not ("Admin" or "Manager")) return "Only Admin and the team's Manager can change its lead.";
-        var team = await ManagedTeams(user).SingleOrDefaultAsync(x => x.Id == teamId);
-        if (team == null || team.Version != version) return "Team changed or not found. Refresh the page.";
+        var team = await PeopleManagementTeams(user).SingleOrDefaultAsync(x => x.Id == teamId);
+        if (team == null) return "You need a current manager assignment for this team to change its lead.";
+        if (team.Version != version) return "Team changed. Refresh the page.";
         if (leadId.HasValue)
         {
             var lead = await _db.PortalUsers.AsNoTracking().SingleOrDefaultAsync(x => x.Id == leadId && x.IsActive && x.IsApproved);
@@ -90,13 +128,16 @@ public sealed class TeamSetupService
     });
     public Task<string?> MoveMember(string actor, long memberId, long destinationId, long? expectedSourceId, string? reason) => Run(actor, async user =>
     {
-        var destination = await ManagedTeams(user).SingleOrDefaultAsync(x => x.Id == destinationId);
+        var destination = await PeopleManagementTeams(user).SingleOrDefaultAsync(x => x.Id == destinationId);
         if (destination == null) return "You can move members only into a team you manage or lead.";
         var member = await _db.PortalUsers.AsNoTracking().SingleOrDefaultAsync(x => x.Id == memberId && x.IsActive && x.IsApproved);
         if (member == null || Role(member.Role) != "User") return "Choose an active User account. Leadership assignments are managed separately by Admin.";
         var link = await _db.TeamMemberships.SingleOrDefaultAsync(x => x.UserId == memberId);
         if (link?.TeamId != expectedSourceId) return "This member's team changed. Refresh and review before transferring.";
         if (link?.TeamId == destinationId) return "This member is already in that team.";
+        if (link != null && Role(user.Role) == "Manager" &&
+            !await PeopleManagementTeams(user).AnyAsync(t => t.Id == link.TeamId))
+            return "Ask an Admin to transfer this member from a team you no longer manage.";
         if (reason?.Length > 500 || (link != null && string.IsNullOrWhiteSpace(reason))) return "A transfer requires a reason of up to 500 characters.";
         var before = link?.TeamId;
         if (link == null) _db.TeamMemberships.Add(new TeamMembership { UserId = memberId, TeamId = destinationId });
@@ -106,7 +147,7 @@ public sealed class TeamSetupService
     });
     public Task<string?> RemoveMember(string actor, long memberId, long expectedTeamId, string? reason) => Run(actor, async user =>
     {
-        var source = await ManagedTeams(user).SingleOrDefaultAsync(x => x.Id == expectedTeamId);
+        var source = await PeopleManagementTeams(user).SingleOrDefaultAsync(x => x.Id == expectedTeamId);
         if (source == null) return "You cannot remove members from that team.";
         var link = await _db.TeamMemberships.SingleOrDefaultAsync(x => x.UserId == memberId && x.TeamId == expectedTeamId);
         if (link == null) return "Membership changed. Refresh the page.";

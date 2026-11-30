@@ -18,11 +18,11 @@
             <p>See who leads each team, browse the roster, and manage memberships from one place.</p>
         </div>
         <nav class="mt-jumps" aria-label="On this page">
-            @if (Model.Teams.Count > 0)
+            @if (Model.CanManageAnyPeople)
             {
                 <a class="btn mt-hero-link" href="#team-members">Manage members</a>
             }
-            @if (Model.CanSetLeadership)
+            @if (Model.CanCreateTeam)
             {
                 <a class="btn mt-hero-primary" href="#create-team">+ Create team</a>
             }
@@ -47,13 +47,13 @@
     <section aria-labelledby="team-directory-heading">
         <div class="mt-section-title">
             <h2 id="team-directory-heading">Team directory</h2>
-            <p>View the leadership and roster for each team you manage or lead.</p>
+            <p>View your assigned teams and teams visible through department scope.</p>
         </div>
         @if (Model.Teams.Count == 0)
         {
             <div class="mt-empty mt-panel">
                 <h3>No teams to show yet</h3>
-                <p>@(Model.CanSetLeadership ? "Create a team below to get started." : "Ask an Admin or Manager to check your team assignment.")</p>
+                <p>@(Model.CanCreateTeam ? "Create a team below to get started." : "Ask an Admin or Manager to check your team assignment.")</p>
             </div>
         }
         <div class="mt-team-grid">
@@ -93,7 +93,11 @@
                         </ul>
                     }
                 </details>
-                @if (Model.CanSetLeadership)
+                @if (Model.CanCreateTeam && !Model.CanManagePeople(team.Id))
+                {
+                    <p class="mt-muted">Department view · Member and Team Lead assignments require a current team manager.</p>
+                }
+                @if (Model.CanSetLeadership(team.Id))
                 {
                     <details class="mt-disclosure">
                         <summary>Team settings</summary>
@@ -149,6 +153,10 @@
                                 {
                                     <p class="mt-muted">No additional active Managers to assign.</p>
                                 }
+                                @if (managers.Count > 0)
+                                {
+                                    <p class="mt-muted">Removing a team manager blocks member and Team Lead changes for this team. Department affiliation and any separate department visibility remain.</p>
+                                }
                                 @foreach (var manager in managers)
                                 {
                                     <form method="post" asp-page-handler="Manager" class="mt-remove-manager">
@@ -163,12 +171,33 @@
                         </div>
                     </details>
                 }
+                @if (Model.CanDeleteTeam(team.Id))
+                {
+                    <details class="mt-disclosure" open="@(Model.DeletingTeamId == team.Id)">
+                        <summary>Delete team</summary>
+                        @if (Model.TeamHasWork(team.Id))
+                        {
+                            <p class="mt-muted">This team owns deliverables or risk and issue records. It cannot be deleted while those records are linked.</p>
+                        }
+                        else
+                        {
+                            <p class="mt-muted">This removes the team's roster and leadership links. User accounts and audit history are kept.</p>
+                            <form method="post" asp-page-handler="DeleteTeam" class="mt-action">
+                                <input type="hidden" name="teamId" value="@team.Id" />
+                                <input type="hidden" name="version" value="@team.Version" />
+                                <div><label for="delete-team-@team.Id">Type @team.Name to confirm</label><input id="delete-team-@team.Id" name="confirmation" class="form-control" required maxlength="120" autocomplete="off" /></div>
+                                <div><label for="delete-team-reason-@team.Id">Deletion reason</label><input id="delete-team-reason-@team.Id" name="reason" class="form-control" required maxlength="500" /></div>
+                                <button class="btn btn-outline-danger" type="submit">Permanently delete team</button>
+                            </form>
+                        }
+                    </details>
+                }
             </article>
         }
         </div>
     </section>
 
-    @if (Model.CanSetLeadership)
+    @if (Model.CanCreateTeam)
     {
         <section id="create-team" class="mt-panel mt-padded" aria-labelledby="create-team-heading">
             <div class="mt-section-title">
@@ -194,7 +223,7 @@
         </section>
     }
 
-    @if (Model.Teams.Count > 0)
+    @if (Model.CanManageAnyPeople)
     {
         <section class="mt-panel mt-members" id="team-members" aria-labelledby="team-members-heading">
             <div class="mt-section-title mt-padded">
@@ -223,8 +252,9 @@
                 {
                     long? source = Model.Memberships.TryGetValue(user.Id, out var sourceId) ? sourceId : null;
                     var currentTeam = source.HasValue ? Model.TeamNames.GetValueOrDefault(source.Value, "Unavailable") : "Unassigned";
-                    var targets = Model.Teams.Where(t => t.Id != source).ToList();
-                    var canRemove = source.HasValue && Model.Owns(source.Value);
+                    if (!Model.CanTransferFrom(source)) { continue; }
+                    var targets = Model.Teams.Where(t => t.Id != source && Model.CanManagePeople(t.Id)).ToList();
+                    var canRemove = source.HasValue && Model.CanManagePeople(source.Value);
                     <details class="mt-member" data-mt-member data-membership="@(source.HasValue ? "assigned" : "unassigned")">
                         <summary>
                             <span class="mt-member-identity">

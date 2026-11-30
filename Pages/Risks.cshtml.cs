@@ -98,9 +98,19 @@ public class RisksModel(QMSPortalDbContext db) : PageModel
             row.Kind = kind; row.Title = title.Trim(); row.Category = category!; row.Description = description.Trim(); row.ActionPlan = actionPlan; row.Probability = kind == "Risk" ? probability : 0; row.Impact = kind == "Risk" ? impact : 0; row.Status = status; row.TeamId = teamId; row.OwnerId = ownerId; row.DeliverableId = deliverableId; row.DueDate = dueDate;
         }
         row.UpdatedUtc = DateTime.UtcNow; row.Version = Guid.NewGuid();
-        await using var tx = await db.Database.BeginTransactionAsync();
-        try { if (id == 0) db.RiskIssues.Add(row); await db.SaveChangesAsync(); db.RiskIssueAudits.Add(new RiskIssueAudit { RiskIssueId = row.Id, Actor = actor.Username, AtUtc = row.UpdatedUtc, BeforeJson = before, AfterJson = JsonSerializer.Serialize(row) }); await db.SaveChangesAsync(); await tx.CommitAsync(); }
-        catch (DbUpdateConcurrencyException) { return ConflictResult(); }
+        await using var tx = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable);
+        try
+        {
+            // RiskIssue.TeamId has no database FK. Read the team inside the transaction
+            // so saving a risk and deleting its team cannot both succeed.
+            if (!await db.Teams.AnyAsync(t => t.Id == row.TeamId)) return ConflictResult();
+            if (id == 0) db.RiskIssues.Add(row);
+            await db.SaveChangesAsync();
+            db.RiskIssueAudits.Add(new RiskIssueAudit { RiskIssueId = row.Id, Actor = actor.Username, AtUtc = row.UpdatedUtc, BeforeJson = before, AfterJson = JsonSerializer.Serialize(row) });
+            await db.SaveChangesAsync();
+            await tx.CommitAsync();
+        }
+        catch (DbUpdateException) { return ConflictResult(); }
         return RedirectToPage(new { id = row.Id });
     }
     private IActionResult ConflictResult() => StatusCode(409, "Record changed. Reload and try again.");

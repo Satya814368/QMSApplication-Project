@@ -47,7 +47,8 @@
                         </td>
                         <td><strong>@target.TargetNumber</strong></td>
                         <td>@Model.MemberName(target.AssignedUserId)</td>
-                        <td>@TaskWorkflow.CurrentStep(target)
+                        <td><strong>@TaskWorkflow.TargetStatus(target)</strong>
+                            <small class="d-block">@TaskWorkflow.CurrentStep(target)</small>
                             @if (target.IsCancelled)
                             { <small class="d-block">Reason: @target.CancellationReason · GN approval: @target.GnApprovalReference</small> }
                         </td>

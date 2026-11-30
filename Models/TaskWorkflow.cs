@@ -28,6 +28,13 @@ public static class TaskWorkflow
     public static int Percent(DeliverableTarget target) => target.IsCancelled ? 0 :
         (int)Math.Round(target.Steps.Count(x => x.Status == "Completed") * 100m / Steps.Count);
 
+    public static string TargetStatus(DeliverableTarget target) => TargetStatus(target.IsCancelled,
+        target.Steps.Count(x => x.Status == "Completed"), target.Steps.Any(x => x.Status == "In Progress"));
+
+    public static string TargetStatus(bool cancelled, int completed, bool hasActiveStep) =>
+        cancelled ? "Cancelled" : completed >= Steps.Count ? "Completed" :
+        completed > 0 || hasActiveStep ? "In Progress" : "Not Started";
+
     public static string CurrentStep(DeliverableTarget target)
     {
         if (target.IsCancelled) return "Cancelled with approval from GN";

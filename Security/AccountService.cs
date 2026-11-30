@@ -29,7 +29,9 @@ public sealed class AccountService
             return "Choose a valid role and provide a reason (up to 500 characters).";
         if (active && !approved)
             return "Approve an account before activating it.";
-        if (departmentScope && (role != "Manager" || !departmentId.HasValue))
+        // A checkbox left on while changing roles must never retain manager access.
+        departmentScope = role == "Manager" && departmentScope;
+        if (departmentScope && !departmentId.HasValue)
             return "Department scope requires a Manager and a department.";
         await using var tx = await _db.Database.BeginTransactionAsync(IsolationLevel.Serializable);
         try
@@ -140,7 +142,7 @@ public sealed class AccountService
         }
     }
 
-    public async Task<string?> DeleteDepartment(string actorName, long id, string confirmation, string reason)
+    public async Task<string?> DeleteDepartment(string actorName, long id, string confirmation, string reason, bool clearAssignments = false)
     {
         if (string.IsNullOrWhiteSpace(reason) || reason.Length > 500)
             return "Enter a deletion reason of up to 500 characters.";
@@ -151,9 +153,27 @@ public sealed class AccountService
             var department = await _db.Departments.SingleOrDefaultAsync(x => x.Id == id);
             if (department == null) return "Department was already removed. Refresh the page.";
             if (!string.Equals(confirmation?.Trim(), department.Name, StringComparison.Ordinal)) return "Type the exact department name to confirm deletion.";
-            if (await _db.PortalUsers.AnyAsync(x => x.DepartmentId == id) || await _db.Teams.AnyAsync(x => x.DepartmentId == id))
-                return "This department is assigned to users or teams, including inactive users. Move or clear their department assignments in Manage Users and My Team before deleting it.";
-            Audit(actorName, "Department deleted", new { DepartmentId = id, department.Name, Reason = reason.Trim() });
+            var users = await _db.PortalUsers.Where(x => x.DepartmentId == id).ToListAsync();
+            var teams = await _db.Teams.Where(x => x.DepartmentId == id).ToListAsync();
+            if (!clearAssignments && (users.Count > 0 || teams.Count > 0))
+                return $"This department still has {users.Count} user assignment(s) and {teams.Count} team assignment(s). Confirm clearing those assignments before deleting it.";
+            var clearedUsers = users.Select(u => new { u.Id, u.ManagerDepartmentScope }).ToArray();
+            foreach (var user in users)
+            {
+                user.DepartmentId = null;
+                user.ManagerDepartmentScope = false;
+                user.Version = Guid.NewGuid();
+                user.SecurityStamp = Guid.NewGuid();
+            }
+            foreach (var team in teams)
+            {
+                team.DepartmentId = null;
+                team.Version = Guid.NewGuid();
+            }
+            if (users.Count > 0 || teams.Count > 0) await _db.SaveChangesAsync();
+
+            Audit(actorName, "Department deleted", new { DepartmentId = id, department.Name, ClearedUsers = clearedUsers,
+                ClearedTeamIds = teams.Select(t => t.Id), Reason = reason.Trim() });
             _db.Departments.Remove(department);
             await _db.SaveChangesAsync();
             await tx.CommitAsync();
@@ -162,7 +182,7 @@ public sealed class AccountService
         catch (DbUpdateException)
         {
             _db.ChangeTracker.Clear();
-            return "The department changed or is in use. Nothing was deleted. Refresh and check its user/team assignments.";
+            return "The department or its assignments changed. Nothing was deleted. Refresh and try again.";
         }
     }
 

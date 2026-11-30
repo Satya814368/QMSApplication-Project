@@ -3,7 +3,8 @@
 @{ ViewData["Title"] = "My Team & Department"; }
 <div class="qms-profile-page">
     <div class="qms-profile-page-heading"><div><h1 class="h3">My Team &amp; Department</h1><p class="text-muted mb-0">Your team assignments and points of contact.</p></div><a class="btn btn-outline-secondary" asp-page="/MyProfile">My Profile</a></div>
-    <section class="card p-4 mb-3"><h2 class="h5">My department</h2><p class="mb-0">@(Model.Profile.Department ?? "No department assigned. Contact Admin to update your assignment.")</p></section>
+    <section class="card p-4 mb-3"><h2 class="h5">Department affiliation</h2><p class="mb-0">@(Model.Profile.Department ?? "No department assigned. Contact Admin to update your assignment.")</p></section>
+    <p class="text-muted small">Your department affiliation describes where you work. Teams below reflect your current assignments and any department visibility. Only a direct manager assignment allows Managers to change a team’s roster or Team Lead.</p>
     @if (Model.Profile.Teams.Count == 0)
     { <div class="alert alert-info">You do not currently have a personal team assignment. Contact your Manager or Admin if an assignment is needed.</div> }
     @foreach (var team in Model.Profile.Teams)

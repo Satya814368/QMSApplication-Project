@@ -25,7 +25,7 @@ public class MyTasksModel : PageModel
         public string Language { get; set; } = "";
         public string Number { get; set; } = "";
         public int CompletedSteps { get; set; }
-        public bool Cancelled { get; set; }
+        public string Status { get; set; } = "Not Started";
     }
 
     public async Task<IActionResult> OnGetAsync()
@@ -44,7 +44,7 @@ public class MyTasksModel : PageModel
                 DirectlyAssigned = record.AssignedTo == actor.Username || record.AssignedTo == actor.FullName,
                 Languages = relevant.Select(x => x.Task.Language).Distinct().ToList(),
                 Targets = relevant.Select(x => new AssignedTarget { Language = x.Task.Language, Number = x.TargetNumber,
-                    CompletedSteps = x.Steps.Count(s => s.Status == "Completed"), Cancelled = x.IsCancelled }).ToList() });
+                    CompletedSteps = x.Steps.Count(s => s.Status == "Completed"), Status = TaskWorkflow.TargetStatus(x) }).ToList() });
         }
         return Page();
     }

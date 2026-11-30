@@ -12,7 +12,18 @@ public class MyTeamModel : PageModel
     private readonly TeamSetupService _setup;
     private PortalUser? _actor;
     public MyTeamModel(QMSPortalDbContext db, TeamSetupService setup) { _db = db; _setup = setup; }
-    public bool CanSetLeadership => new[] { "Admin", "Manager" }.Contains(TeamSetupService.Role(_actor?.Role));
+    public bool CanCreateTeam => TeamSetupService.Role(_actor?.Role) is "Admin" or "Manager";
+    public bool CanSetLeadership(long teamId) => CanCreateTeam && CanManagePeople(teamId);
+    public bool CanManagePeople(long teamId) => _peopleTeamIds.Contains(teamId);
+    public bool CanManageAnyPeople => _peopleTeamIds.Count > 0;
+    public bool CanTransferFrom(long? teamId) => !teamId.HasValue ||
+        TeamSetupService.Role(_actor?.Role) != "Manager" || CanManagePeople(teamId.Value);
+    private HashSet<long> _peopleTeamIds = new();
+    private HashSet<long> _teamDeletionScope = new();
+    private HashSet<long> _teamsWithWork = new();
+    public bool CanDeleteTeam(long teamId) => _teamDeletionScope.Contains(teamId);
+    public bool TeamHasWork(long teamId) => _teamsWithWork.Contains(teamId);
+    public long? DeletingTeamId { get; private set; }
     public List<Department> Departments { get; private set; } = new();
     public bool IsAdmin => TeamSetupService.Role(_actor?.Role) == "Admin";
     public List<Team> Teams { get; private set; } = new();
@@ -23,7 +34,6 @@ public class MyTeamModel : PageModel
     public Dictionary<long, List<PortalUser>> TeamMembers { get; private set; } = new();
     public List<TeamAuditEvent> Audits { get; private set; } = new();
     public string UserName(long id) => Users.FirstOrDefault(x => x.Id == id)?.FullName ?? $"Inactive / unavailable #{id}";
-    public bool Owns(long teamId) => Teams.Any(x => x.Id == teamId);
     private async Task<IActionResult?> Authorize()
     {
         _actor = await new QMSApplication.Security.AccessService(_db).Current(HttpContext);
@@ -34,7 +44,17 @@ public class MyTeamModel : PageModel
     private async Task Load()
     {
         Teams = await _setup.ManagedTeams(_actor!).AsNoTracking().Include(t => t.Department).OrderBy(x => x.Name).ToListAsync();
+        _peopleTeamIds = (await _setup.PeopleManagementTeams(_actor!).Select(x => x.Id).ToListAsync()).ToHashSet();
         var ids = Teams.Select(x => x.Id).ToList();
+        var deletable = await _setup.TeamDeletionScope(_actor!).Select(t => t.Id).ToListAsync();
+        _teamDeletionScope = deletable.ToHashSet();
+        if (deletable.Count > 0)
+        {
+            _teamsWithWork = (await _db.MDRecords.AsNoTracking()
+                .Where(r => r.TeamId.HasValue && deletable.Contains(r.TeamId.Value)).Select(r => r.TeamId!.Value)
+                .Union(_db.RiskIssues.AsNoTracking().Where(r => deletable.Contains(r.TeamId)).Select(r => r.TeamId))
+                .ToListAsync()).ToHashSet();
+        }
         TeamNames = await _db.Teams.AsNoTracking().ToDictionaryAsync(x => x.Id, x => x.Name);
         Managers = await _db.TeamManagers.AsNoTracking().Where(x => ids.Contains(x.TeamId)).ToListAsync();
         Memberships = await _db.TeamMemberships.AsNoTracking()
@@ -54,15 +74,22 @@ public class MyTeamModel : PageModel
     }
     public async Task<IActionResult> OnGetAsync()
     { var denied = await Authorize(); if (denied != null) return denied; await Load(); return Page(); }
-    private async Task<IActionResult> Change(Func<Task<string?>> change)
+    private async Task<IActionResult> Change(Func<Task<string?>> change, string success = "Change saved.")
     {
         var denied = await Authorize(); if (denied != null) return denied;
         if (!ModelState.IsValid) { await Load(); return Page(); }
         var error = await change();
         if (error != null) { ModelState.AddModelError("", error); await Load(); return Page(); }
-        TempData["TeamSuccess"] = "Change saved.";
+        TempData["TeamSuccess"] = success;
         return RedirectToPage();
     }
+    public Task<IActionResult> OnPostDeleteTeamAsync(long teamId, Guid version, string? confirmation, string? reason)
+    {
+        DeletingTeamId = teamId;
+        return Change(() => _setup.DeleteTeam(_actor!.Username, teamId, version, confirmation ?? "", reason ?? ""),
+            "Team deleted. User accounts and audit history were kept.");
+    }
+
     public Task<IActionResult> OnPostCreateAsync(string? teamName, long? departmentId) => Change(() => _setup.Create(_actor!.Username, teamName ?? "", departmentId));
     public Task<IActionResult> OnPostDepartmentAsync(long teamId, long? departmentId, Guid version) => Change(() => _setup.SetDepartment(_actor!.Username, teamId, departmentId, version));
     public Task<IActionResult> OnPostLeadAsync(long teamId, long? leadId, Guid version) => Change(() => _setup.SetLead(_actor!.Username, teamId, leadId, version));

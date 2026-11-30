@@ -20,6 +20,8 @@ public class ManageUsersModel : PageModel
 
     public List<PortalUser> Users { get; private set; } = new();
     public List<Department> Departments { get; private set; } = new();
+    public Dictionary<long, int> DepartmentUserCounts { get; private set; } = new();
+    public Dictionary<long, int> DepartmentTeamCounts { get; private set; } = new();
     public List<TeamAuditEvent> Audit { get; private set; } = new();
     [BindProperty(SupportsGet = true)]
     public string? Search { get; set; }
@@ -80,8 +82,14 @@ public class ManageUsersModel : PageModel
         };
         Departments = await _db.Departments.AsNoTracking().OrderBy(x => x.Name).ToListAsync();
         if (DepartmentFilter is < 0) DepartmentFilter = null;
+        DepartmentTeamCounts = await _db.Teams.AsNoTracking().Where(t => t.DepartmentId.HasValue)
+            .GroupBy(t => t.DepartmentId!.Value).Select(g => new { Id = g.Key, Count = g.Count() })
+            .ToDictionaryAsync(g => g.Id, g => g.Count);
 
         var accounts = _db.PortalUsers.AsNoTracking();
+        DepartmentUserCounts = await accounts.Where(u => u.DepartmentId.HasValue)
+            .GroupBy(u => u.DepartmentId!.Value).Select(g => new { Id = g.Key, Count = g.Count() })
+            .ToDictionaryAsync(g => g.Id, g => g.Count);
         var counts = await accounts.GroupBy(u => new { u.IsApproved, u.IsActive })
             .Select(g => new { g.Key.IsApproved, g.Key.IsActive, Count = g.Count() }).ToListAsync();
         AccountCount = counts.Sum(g => g.Count);
@@ -164,15 +172,16 @@ public class ManageUsersModel : PageModel
         await Load(); return Page();
     }
 
-    public async Task<IActionResult> OnPostDeleteDepartmentAsync(long departmentId, string? confirmation, string? reason)
+    public async Task<IActionResult> OnPostDeleteDepartmentAsync(long departmentId, string? confirmation, string? reason, bool clearAssignments)
     {
         if (!await Allowed()) return RedirectToPage("/AccessDenied");
         DeletingDepartmentId = departmentId;
         if (!ModelState.IsValid) { await Load(); return Page(); }
-        var error = await _accounts.DeleteDepartment(_actor!.Username, departmentId, confirmation ?? "", reason ?? "");
+        var error = await _accounts.DeleteDepartment(_actor!.Username, departmentId, confirmation ?? "", reason ?? "", clearAssignments);
         if (error == null)
         {
-            TempData["AccountSuccess"] = "Unused department deleted. Its removal is recorded in the audit trail.";
+            if (DepartmentFilter == departmentId) DepartmentFilter = null;
+            TempData["AccountSuccess"] = "Department deleted. User accounts, teams, and work were kept.";
             return ReturnToDirectory();
         }
         ModelState.AddModelError("", error);

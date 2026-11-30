@@ -52,6 +52,16 @@ public sealed class AccessService
         return _db.Teams.Where(t => actor.IsActive && actor.IsApproved && (role == "Admin" || (role == "Manager" && (_db.TeamManagers.Any(m => m.TeamId == t.Id && m.UserId == actor.Id) || (actor.ManagerDepartmentScope && actor.DepartmentId != null && t.DepartmentId == actor.DepartmentId))) || (role == "Team Lead" && t.LeadUserId == actor.Id)));
     }
 
+    // Department scope grants work visibility. Changes to people require a current team assignment.
+    public IQueryable<Team> PeopleManagementTeams(PortalUser actor)
+    {
+        var role = Role(actor);
+        return _db.Teams.Where(t => actor.IsActive && actor.IsApproved &&
+            (role == "Admin" ||
+             (role == "Manager" && _db.TeamManagers.Any(m => m.TeamId == t.Id && m.UserId == actor.Id)) ||
+             (role == "Team Lead" && t.LeadUserId == actor.Id)));
+    }
+
     public IQueryable<MDEntity> Records(PortalUser actor)
     {
         var role = Role(actor);
