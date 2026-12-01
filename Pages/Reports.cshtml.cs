@@ -12,7 +12,8 @@ public class ReportsModel : PageModel
     private readonly QMSPortalDbContext _db;
     public ReportsModel(QMSPortalDbContext db) => _db = db;
 
-    [BindProperty(SupportsGet = true)] public string Section { get; set; } = "overview";
+    [BindProperty(SupportsGet = true)]
+    public string? Section { get; set; } = "overview";
     [BindProperty(SupportsGet = true)] public string? Search { get; set; }
     [BindProperty(SupportsGet = true)] public string? Status { get; set; }
     [BindProperty(SupportsGet = true)] public DateOnly? From { get; set; }
@@ -24,6 +25,7 @@ public class ReportsModel : PageModel
     public string TrendRange { get; private set; } = "";
     public string? TrendError { get; private set; }
     public string ScopeLabel { get; private set; } = "";
+    public List<RiskIssue> RiskRows { get; private set; } = new();
     public int Total { get; private set; }
     public int Completed { get; private set; }
     public int Overdue { get; private set; }
@@ -53,7 +55,7 @@ public class ReportsModel : PageModel
     public sealed record TrendRow(string Period, int Planned, int Actual);
     public sealed record KindRow(string Name, int Minutes);
 
-    public sealed record WorkflowRow(string Record, string Deliverable, string Language, string Target, string Assignee, string Stage, string Status, int Percent, bool Cancelled);
+    public sealed record WorkflowRow(string Record, string Deliverable, string Language, string Target, string Assignee, string Stage, int Percent, bool Cancelled);
     public sealed record TimesheetRow(string Employee, string Kind, string Description, DateTime StartUtc, int Minutes, string Status);
     public sealed record AuditRow(DateTime AtUtc, string Actor, string Record, string Action, string Field);
     public sealed record StatusRow(string Name, int Count);
@@ -73,7 +75,7 @@ public class ReportsModel : PageModel
         if (!string.IsNullOrWhiteSpace(Search))
         {
             var term = Search.Trim();
-            query = query.Where(x => x.RecordID.Contains(term) || (x.DeliverableName != null && x.DeliverableName.Contains(term)) || (x.AssignedTo != null && x.AssignedTo.Contains(term)) || (x.SourceAssignedTo != null && x.SourceAssignedTo.Contains(term)));
+            query = query.Where(x => x.RecordID.Contains(term) || (x.DeliverableName != null && x.DeliverableName.Contains(term)) || (x.AssignedTo != null && x.AssignedTo.Contains(term)));
         }
         return query;
     }
@@ -82,10 +84,23 @@ public class ReportsModel : PageModel
     {
         var (actor, visible) = await Authorized();
         if (actor == null || visible == null) return RedirectToPage("/Login");
-        if (!Sections.Contains(Section)) Section = "overview";
+        if (string.IsNullOrWhiteSpace(Section) ||
+    !Sections.Contains(Section))
+        {
+            Section = "overview";
+        }
         if (From.HasValue && To.HasValue && From > To) { ModelState.AddModelError("", "Start date must not exceed end date."); return Page(); }
         var role = AccessService.Role(actor);
         ScopeLabel = role switch { "Admin" => "All departments", "Manager" => "Authorized teams / department", "Team Lead" => "My team", "User" => "My assigned work", _ => "Read-only deliverables" };
+        if (Section == "risks") {
+            var risks = RiskIssueAccess.Visible(_db, actor).AsNoTracking();
+            if (!string.IsNullOrWhiteSpace(Search)) risks = risks.Where(x => x.Title.Contains(Search) || x.Description.Contains(Search));
+            if (!string.IsNullOrWhiteSpace(Status)) risks = risks.Where(x => x.Status == Status);
+            if (From.HasValue) risks = risks.Where(x => x.DueDate >= From.Value);
+            if (To.HasValue) risks = risks.Where(x => x.DueDate <= To.Value);
+            RiskRows = await risks.OrderByDescending(x => x.Id).ToListAsync();
+            return Page();
+        }
         var today = DateOnly.FromDateTime(DateTime.Today);
         var filtered = Filter(visible);
         Total = await filtered.CountAsync();
@@ -124,8 +139,8 @@ public class ReportsModel : PageModel
             CompletedTargets = await targets.CountAsync(t => !t.IsCancelled && t.Steps.Count(s => s.Status == "Completed") == TaskWorkflow.Steps.Count);
             if (Section is "overview" or "management")
             {
-                var stageCounts = await targets.Select(t => new { t.IsCancelled, Done = t.Steps.Count(s => s.Status == "Completed"), Started = t.Steps.Any(s => s.Status == "In Progress") }).ToListAsync();
-                WorkflowStages = stageCounts.GroupBy(t => t.IsCancelled ? "Cancelled" : t.Done >= 14 ? "Complete" : t.Done == 0 ? (t.Started ? "In Progress" : "Not started") : t.Done <= 4 ? "Steps 1–4" : t.Done <= 8 ? "Steps 5–8" : "Steps 9–13")
+                var stageCounts = await targets.Select(t => new { t.IsCancelled, Done = t.Steps.Count(s => s.Status == "Completed") }).ToListAsync();
+                WorkflowStages = stageCounts.GroupBy(t => t.IsCancelled ? "Cancelled" : t.Done >= 14 ? "Complete" : t.Done == 0 ? "Not started" : t.Done <= 4 ? "Steps 1–4" : t.Done <= 8 ? "Steps 5–8" : "Steps 9–13")
                     .Select(g => new StatusRow(g.Key, g.Count())).OrderByDescending(g => g.Count).ToList();
             }
             if (Section == "workflow")
@@ -138,7 +153,7 @@ public class ReportsModel : PageModel
                     var next = t.Steps.Where(s => s.Status == "In Progress").OrderBy(s => s.StepNumber).FirstOrDefault()
                         ?? t.Steps.Where(s => s.Status != "Completed").OrderBy(s => s.StepNumber).FirstOrDefault();
                     var stage = t.IsCancelled ? "Cancelled" : done >= 14 ? "Completed (14/14)" : next == null ? $"{done}/14 completed" : $"Step {next.StepNumber}/14";
-                    return new WorkflowRow(t.RecordID, t.DeliverableName ?? "", t.Language, t.TargetNumber, t.Username, stage, TaskWorkflow.TargetStatus(t.IsCancelled, done, t.Steps.Any(s => s.Status == "In Progress")), t.IsCancelled ? 0 : (int)Math.Round(done * 100m / 14), t.IsCancelled);
+                    return new WorkflowRow(t.RecordID, t.DeliverableName ?? "", t.Language, t.TargetNumber, t.Username, stage, t.IsCancelled ? 0 : (int)Math.Round(done * 100m / 14), t.IsCancelled);
                 }).ToList();
             }
         }
@@ -280,18 +295,18 @@ public class ReportsModel : PageModel
         }
         else if (Section == "workflow")
         {
-            Add("Record", "Deliverable", "Language", "Target", "Assignee", "Completed steps", "Cancelled", "Task status");
+            Add("Record", "Deliverable", "Language", "Target", "Assignee", "Completed steps", "Cancelled");
             var ids = query.Select(r => r.Id);
             var targets = _db.DeliverableTargets.AsNoTracking().Where(t => ids.Contains(t.Task.DeliverableId));
             if (role == "User") targets = targets.Where(t => t.AssignedUserId == actor.Id);
-            var rows = await targets.OrderBy(t => t.Id).Take(10000).Select(t => new { t.Task.Deliverable.RecordID, t.Task.Deliverable.DeliverableName, t.Task.Language, t.TargetNumber, t.AssignedUser.Username, Done = t.Steps.Count(s => s.Status == "Completed"), Started = t.Steps.Any(s => s.Status == "In Progress"), t.IsCancelled }).ToListAsync();
-            foreach (var r in rows) Add(r.RecordID, r.DeliverableName, r.Language, r.TargetNumber, r.Username, r.Done, r.IsCancelled, TaskWorkflow.TargetStatus(r.IsCancelled, r.Done, r.Started));
+            var rows = await targets.OrderBy(t => t.Id).Take(10000).Select(t => new { t.Task.Deliverable.RecordID, t.Task.Deliverable.DeliverableName, t.Task.Language, t.TargetNumber, t.AssignedUser.Username, Done = t.Steps.Count(s => s.Status == "Completed"), t.IsCancelled }).ToListAsync();
+            foreach (var r in rows) Add(r.RecordID, r.DeliverableName, r.Language, r.TargetNumber, r.Username, r.Done, r.IsCancelled);
         }
         else
         {
             Add("Record", "Deliverable", "Department", "Assigned to", "Target date", "Actual completion", "Status", "Deviation reason");
             var rows = await query.OrderBy(r => r.RecordID).Take(10000).ToListAsync();
-            foreach (var r in rows) Add(r.RecordID, r.DeliverableName, r.DepartmentName, r.DisplayAssignedTo, r.DeliverableTargetDate, r.DeliverableActualCompletedDate, r.Status, r.DeviationReason);
+            foreach (var r in rows) Add(r.RecordID, r.DeliverableName, r.DepartmentName, r.AssignedTo, r.DeliverableTargetDate, r.DeliverableActualCompletedDate, r.Status, r.DeviationReason);
         }
         return File(new UTF8Encoding(true).GetBytes(csv.ToString()), "text/csv", $"PMT_{Section}_{DateTime.UtcNow:yyyyMMdd}.csv");
     }
