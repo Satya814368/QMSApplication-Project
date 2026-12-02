@@ -1,4 +1,4 @@
-﻿using System.ComponentModel.DataAnnotations;
+using System.ComponentModel.DataAnnotations;
 using System.Text.Json;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
@@ -26,9 +26,9 @@ public class MDTasksModel : PageModel
     [BindProperty] public Dictionary<long, Guid> Versions { get; set; } = new();
     [BindProperty] public string UpdateAction { get; set; } = "Progress";
     [BindProperty, Range(1, 14)] public int StepNumber { get; set; } = 1;
-    [BindProperty] public string StepStatus { get; set; } = "In Progress";
-    [BindProperty, Range(0, 100000)] public int Hours { get; set; }
-    [BindProperty, Range(0, 59)] public int Minutes { get; set; }
+    [BindProperty] public string? StepStatus { get; set; } = "";
+    [BindProperty, Range(0, 100000)] public int? Hours { get; set; }
+    [BindProperty, Range(0, 59)] public int? Minutes { get; set; }
     [BindProperty] public long? NewAssignedUserId { get; set; }
     [BindProperty, StringLength(500)] public string? CancellationReason { get; set; }
     [BindProperty, StringLength(200)] public string? GnApprovalReference { get; set; }
@@ -92,6 +92,14 @@ public class MDTasksModel : PageModel
         var denied = await LoadAsync(id); if (denied != null) return denied;
         if (TeamSetupService.Role(_actor?.Role) == "Guest") return StatusCode(403);
         if (!ModelState.IsValid) return Page();
+        if (Request.HasFormContentType)
+        {
+            var posted = await Request.ReadFormAsync();
+            if (string.IsNullOrWhiteSpace(posted[nameof(UpdateAction)]) ||
+                (UpdateAction == "Progress" && (string.IsNullOrWhiteSpace(posted[nameof(StepNumber)]) ||
+                 string.IsNullOrWhiteSpace(posted[nameof(StepStatus)]))))
+            { ModelState.AddModelError("", "Select an action, workflow step and step status as applicable."); return Page(); }
+        }
         var ids = SelectedTargets.Distinct().OrderBy(x => x).ToList();
         if (ids.Count is < 1 or > 400) { ModelState.AddModelError("", "Select 1–400 targets."); return Page(); }
         if (!new[] { "Progress", "Assign", "Cancel" }.Contains(UpdateAction)) return BadRequest();
@@ -115,7 +123,15 @@ public class MDTasksModel : PageModel
         if (UpdateAction == "Progress" && targets.Any(x => x.Steps.Count != 14 || !x.Steps.Any(s => s.StepNumber == StepNumber)))
         { ModelState.AddModelError("", "A selected target has incomplete step data. Contact the administrator."); return Page(); }
 
-        var allocation = TaskWorkflow.SplitMinutes((long)Hours * 60 + Minutes, targets.Count);
+        if (UpdateAction == "Progress")
+        {
+            if (!Hours.HasValue || !Minutes.HasValue || (long)Hours.Value * 60 + Minutes.Value < targets.Count)
+            { ModelState.AddModelError("", "Enter both hours and minutes, with at least one minute per selected target."); return Page(); }
+            if (!CanManage && (StepStatus == "Not Started" || targets.Any(t => TaskWorkflow.NextStep(t) != StepNumber)))
+            { ModelState.AddModelError("", "Complete the earliest unfinished step before proceeding. Completed steps cannot be changed."); return Page(); }
+        }
+        var totalMinutes = (long)(Hours ?? 0) * 60 + (Minutes ?? 0);
+        var allocation = TaskWorkflow.SplitMinutes(totalMinutes, targets.Count);
         await using var transaction = await _db.Database.BeginTransactionAsync();
         try
         {
@@ -127,7 +143,7 @@ public class MDTasksModel : PageModel
                 if (UpdateAction == "Progress")
                 {
                     var step = target.Steps.Single(x => x.StepNumber == StepNumber);
-                    step.Status = StepStatus;
+                    step.Status = StepStatus!;
                     step.CompletedAtUtc = StepStatus == "Completed" ? step.CompletedAtUtc ?? DateTime.UtcNow : null;
                     step.MinutesSpent += allocation[i];
                 }
@@ -142,7 +158,7 @@ public class MDTasksModel : PageModel
             }
             await _db.SaveChangesAsync(); await transaction.CommitAsync();
             TempData["SuccessMessage"] = UpdateAction == "Progress"
-                ? $"Updated {targets.Count} target(s). {TaskWorkflow.Duration((long)Hours * 60 + Minutes)} additional time distributed in total."
+                ? $"Updated {targets.Count} target(s). {TaskWorkflow.Duration(totalMinutes)} additional time distributed in total."
                 : $"Updated {targets.Count} target(s).";
             return RedirectToPage(new { id });
         }

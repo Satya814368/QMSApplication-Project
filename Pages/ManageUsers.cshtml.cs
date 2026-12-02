@@ -199,7 +199,18 @@ public class ManageUsersModel : PageModel
             ModelState.AddModelError("", "Enter a unique department name of 1–120 characters.");
         else
         {
-            _db.Departments.Add(new Department { Name = name, NormalizedName = name.ToUpperInvariant() });
+            var normalized = name.ToUpperInvariant();
+            if (await _db.Teams.AnyAsync(t => t.NormalizedName == normalized))
+            {
+                ModelState.AddModelError("", "A team with this name already exists. Choose a different department name or review the existing team.");
+                await Load(); return Page();
+            }
+            var department = new Department { Name = name, NormalizedName = normalized };
+            _db.Departments.Add(department);
+            _db.Teams.Add(new Team { Name = name, NormalizedName = normalized, Department = department,
+                CreatedAtUtc = DateTime.UtcNow, CreatedBy = _actor!.Username });
+            _db.TeamAuditEvents.Add(new TeamAuditEvent { TimestampUtc = DateTime.UtcNow, Username = _actor!.Username,
+                Action = "Team created with department", DetailsJson = System.Text.Json.JsonSerializer.Serialize(new { Name = name }) });
             _db.TeamAuditEvents.Add(new TeamAuditEvent { TimestampUtc = DateTime.UtcNow, Username = _actor!.Username, Action = "Department created", DetailsJson = System.Text.Json.JsonSerializer.Serialize(new { Name = name }) });
             try
             {

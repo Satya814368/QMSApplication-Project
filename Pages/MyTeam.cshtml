@@ -22,10 +22,6 @@
             {
                 <a class="btn mt-hero-link" href="#team-members">Manage members</a>
             }
-            @if (Model.CanCreateTeam)
-            {
-                <a class="btn mt-hero-primary" href="#create-team">+ Create team</a>
-            }
         </nav>
     </header>
 
@@ -53,7 +49,7 @@
         {
             <div class="mt-empty mt-panel">
                 <h3>No teams to show yet</h3>
-                <p>@(Model.CanCreateTeam ? "Create a team below to get started." : "Ask an Admin or Manager to check your team assignment.")</p>
+                <p>Ask an Admin to check the department and team assignment.</p>
             </div>
         }
         <div class="mt-team-grid">
@@ -93,7 +89,7 @@
                         </ul>
                     }
                 </details>
-                @if (Model.CanCreateTeam && !Model.CanManagePeople(team.Id))
+                @if (Model.CanManageLeadership && !Model.CanManagePeople(team.Id))
                 {
                     <p class="mt-muted">Department view · Member and Team Lead assignments require a current team manager.</p>
                 }
@@ -196,32 +192,6 @@
         }
         </div>
     </section>
-
-    @if (Model.CanCreateTeam)
-    {
-        <section id="create-team" class="mt-panel mt-padded" aria-labelledby="create-team-heading">
-            <div class="mt-section-title">
-                <h2 id="create-team-heading">Create team</h2>
-                <p>After creating a team, open its settings in the directory to assign leadership.</p>
-            </div>
-            <form method="post" asp-page-handler="Create" class="mt-create">
-                <div><label for="team-name">Team name</label><input id="team-name" name="teamName" class="form-control" required maxlength="120" placeholder="e.g. Documentation Team A" /></div>
-                @if (Model.IsAdmin)
-                {
-                    <div><label for="new-team-department">Department</label>
-                        <select id="new-team-department" name="departmentId" class="form-select">
-                            <option value="">No department</option>
-                            @foreach (var department in Model.Departments)
-                            {
-                                <option value="@department.Id">@department.Name</option>
-                            }
-                        </select>
-                    </div>
-                }
-                <button class="btn btn-primary" type="submit">Create team</button>
-            </form>
-        </section>
-    }
 
     @if (Model.CanManageAnyPeople)
     {

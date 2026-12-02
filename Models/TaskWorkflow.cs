@@ -35,6 +35,14 @@ public static class TaskWorkflow
         cancelled ? "Cancelled" : completed >= Steps.Count ? "Completed" :
         completed > 0 || hasActiveStep ? "In Progress" : "Not Started";
 
+    // The earliest unfinished step is the only eligible step for sequential progress.
+    public static int NextStep(DeliverableTarget target)
+    {
+        if (target.IsCancelled || target.Steps.Count != Steps.Count ||
+            !target.Steps.Select(s => s.StepNumber).OrderBy(n => n).SequenceEqual(Enumerable.Range(1, Steps.Count))) return 0;
+        return target.Steps.OrderBy(s => s.StepNumber).FirstOrDefault(s => s.Status != "Completed")?.StepNumber ?? 0;
+    }
+
     public static string CurrentStep(DeliverableTarget target)
     {
         if (target.IsCancelled) return "Cancelled with approval from GN";

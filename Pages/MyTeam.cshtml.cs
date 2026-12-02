@@ -1,4 +1,4 @@
-﻿using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 using Microsoft.EntityFrameworkCore;
 using QMSApplication.Data;
@@ -12,8 +12,8 @@ public class MyTeamModel : PageModel
     private readonly TeamSetupService _setup;
     private PortalUser? _actor;
     public MyTeamModel(QMSPortalDbContext db, TeamSetupService setup) { _db = db; _setup = setup; }
-    public bool CanCreateTeam => TeamSetupService.Role(_actor?.Role) is "Admin" or "Manager";
-    public bool CanSetLeadership(long teamId) => CanCreateTeam && CanManagePeople(teamId);
+    public bool CanManageLeadership => TeamSetupService.Role(_actor?.Role) is "Admin" or "Manager";
+    public bool CanSetLeadership(long teamId) => CanManageLeadership && CanManagePeople(teamId);
     public bool CanManagePeople(long teamId) => _peopleTeamIds.Contains(teamId);
     public bool CanManageAnyPeople => _peopleTeamIds.Count > 0;
     public bool CanTransferFrom(long? teamId) => !teamId.HasValue ||
@@ -90,7 +90,7 @@ public class MyTeamModel : PageModel
             "Team deleted. User accounts and audit history were kept.");
     }
 
-    public Task<IActionResult> OnPostCreateAsync(string? teamName, long? departmentId) => Change(() => _setup.Create(_actor!.Username, teamName ?? "", departmentId));
+    public IActionResult OnPostCreate() => StatusCode(403);
     public Task<IActionResult> OnPostDepartmentAsync(long teamId, long? departmentId, Guid version) => Change(() => _setup.SetDepartment(_actor!.Username, teamId, departmentId, version));
     public Task<IActionResult> OnPostLeadAsync(long teamId, long? leadId, Guid version) => Change(() => _setup.SetLead(_actor!.Username, teamId, leadId, version));
     public Task<IActionResult> OnPostManagerAsync(long teamId, long managerId, bool remove, Guid version) => Change(() => _setup.SetManager(_actor!.Username, teamId, managerId, remove, version));

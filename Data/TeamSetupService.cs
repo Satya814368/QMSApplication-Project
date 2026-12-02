@@ -76,19 +76,8 @@ public sealed class TeamSetupService
     private void Audit(PortalUser actor, string action, object details) => _db.TeamAuditEvents.Add(new TeamAuditEvent
     { TimestampUtc = DateTime.UtcNow, Username = actor.Username, Action = action, DetailsJson = JsonSerializer.Serialize(details) });
     private static string? AdminOnly(PortalUser actor) => Role(actor.Role) == "Admin" ? null : "Only Admin can change team setup or deliverable ownership.";
-    public Task<string?> Create(string actor, string name, long? departmentId = null) => Run(actor, async user =>
-    {
-        if (Role(user.Role) is not ("Admin" or "Manager")) return "Only Admin and Manager can create teams.";
-        if (Role(user.Role) == "Manager") departmentId = user.DepartmentId;
-        if (departmentId.HasValue && !await _db.Departments.AnyAsync(x => x.Id == departmentId)) return "Choose an existing department.";
-        name = name.Trim(); if (name.Length is < 1 or > 120) return "Enter a team name of 1–120 characters.";
-        var normalized = name.ToUpperInvariant();
-        if (await _db.Teams.AnyAsync(x => x.NormalizedName == normalized)) return "A team with that name already exists.";
-        var team = new Team { Name = name, NormalizedName = normalized, DepartmentId = departmentId, CreatedAtUtc = DateTime.UtcNow, CreatedBy = user.Username };
-        _db.Teams.Add(team);
-        if (Role(user.Role) == "Manager") _db.TeamManagers.Add(new TeamManager { Team = team, UserId = user.Id });
-        Audit(user, "Team created", new { Name = name }); return null;
-    });
+    public Task<string?> Create(string actor, string name, long? departmentId = null) =>
+        Task.FromResult<string?>("Manual team creation is disabled. Teams are created with departments.");
     public Task<string?> SetLead(string actor, long teamId, long? leadId, Guid version) => Run(actor, async user =>
     {
         if (Role(user.Role) is not ("Admin" or "Manager")) return "Only Admin and the team's Manager can change its lead.";
@@ -110,6 +99,8 @@ public sealed class TeamSetupService
         if (departmentId.HasValue && !await _db.Departments.AnyAsync(x => x.Id == departmentId)) return "Choose an existing department.";
         var team = await _db.Teams.SingleOrDefaultAsync(x => x.Id == teamId);
         if (team == null || team.Version != version) return "Team changed or not found. Refresh the page.";
+        if (departmentId.HasValue && await _db.Teams.AnyAsync(x => x.Id != teamId && x.DepartmentId == departmentId))
+            return "This department already has a team.";
         var before = team.DepartmentId; team.DepartmentId = departmentId; team.Version = Guid.NewGuid();
         Audit(user, "Team department changed", new { TeamId = teamId, Before = before, After = departmentId }); return null;
     });
