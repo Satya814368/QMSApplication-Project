@@ -2,6 +2,40 @@
 @model QMSApplication.Pages.MDModel
 
 <style>
+
+
+
+/* Bulk Upload button */
+.bulk-upload-button {
+    display: inline-block;
+    padding: 10px 18px;
+    background-color: #198754;
+    color: #ffffff !important;
+    border: 1px solid #198754;
+    border-radius: 4px;
+    font-size: 13px;
+    font-weight: 600;
+    text-align: center;
+    text-decoration: none !important;
+    cursor: pointer;
+    transition: background-color 0.2s ease,
+                border-color 0.2s ease;
+}
+
+.bulk-upload-button:hover {
+    background-color: #146c43;
+    border-color: #13653f;
+    color: #ffffff !important;
+    text-decoration: none !important;
+}
+
+.bulk-upload-button:focus-visible {
+    outline: 3px solid rgba(25, 135, 84, 0.35);
+    outline-offset: 2px;
+}
+
+
+
     .md-page {
         min-width: 1024px;
         width: 100%;
@@ -403,28 +437,53 @@
         </div>
     </form>
 
-    <div style="margin: 15px 0; display: flex; justify-content: space-between;">
-        <a asp-page="/MDCreate"
-           class="button apply-button">
-            + Add New Deliverable
-        </a>
+    <div style="margin: 15px 0; display: flex; gap: 12px; align-items: center;">
+    <a asp-page="/MDCreate"
+       class="button apply-button">
+        + Add New Deliverable
+    </a>
+
+    <a asp-page="/MDImport"
+       class="bulk-upload-button">
+        Bulk Upload
+    </a>
+
+    
+    <div class="bulk-delete-toolbar">
+        <span id="selectedRecordCount" aria-live="polite">
+            0 records selected
+        </span>
+
+        <form method="post"
+              asp-page-handler="DeleteSelected"
+              id="deleteSelectedForm">
+
+            <div id="selectedRecordIdsContainer"></div>
+
+            <button type="submit"
+                    id="deleteSelectedButton"
+                    class="bulk-delete-button"
+                    disabled>
+                Delete Selected
+            </button>
+        </form>
     </div>
 
-    <!-- M&D TABLE -->
-    @if (Model.Records != null && Model.Records.Count > 0)
+    @if (TempData["SuccessMessage"] != null)
     {
-        <div class="md-table-container" id="mdTableContainer">
+        <p class="bulk-delete-success" role="status">
+            @TempData["SuccessMessage"]
+        </p>
+    }
 
-            <div class="md-table-toolbar">
-                <button type="button"
-                        id="maximizeMDTable"
-                        class="maximize-button"
-                        aria-label="Maximize M and D table"
-                        aria-pressed="false"
-                        title="Maximize table">
-                    ⛶
-                </button>
-            </div>
+    @if (TempData["ErrorMessage"] != null)
+    {
+        <p class="bulk-delete-error" role="alert">
+            @TempData["ErrorMessage"]
+        </p>
+    }
+
+    </div>
 
             <script>
                         (() => {
@@ -462,6 +521,11 @@
             <table class="md-table">
                 <thead>
                     <tr>
+                        <th class="select-column">
+                             <input type="checkbox"
+                                id="selectAllRecords"
+                                aria-label="Select all records on this page" />
+                        </th>
                         <th>Record ID</th>
                         
                         <th>Milestone Name</th>
@@ -487,6 +551,12 @@
                     @foreach (var record in Model.Records)
                     {
                         <tr>
+                            <td class="select-column">
+                                <input type="checkbox"
+                                    class="record-checkbox"
+                                    value="@record.RecordID"
+                                    aria-label="Select record @record.RecordID" />
+                            </td>
                             <td class="record-id">@record.RecordID</td>
                             
                             <td>@record.MilestoneName</td>
@@ -543,11 +613,84 @@
                 </tbody>
             </table>
         </div>
-    }
-    else
-    {
-        <div class="no-records">
-            No M &amp; D records found for the selected search/filter criteria.
-        </div>
-    }
 </div>
+
+
+<script>
+    (() => {
+        const selectAll = document.getElementById("selectAllRecords");
+        const checkboxes = Array.from(
+            document.querySelectorAll(".record-checkbox")
+        );
+        const countLabel = document.getElementById("selectedRecordCount");
+        const deleteButton = document.getElementById("deleteSelectedButton");
+        const deleteForm = document.getElementById("deleteSelectedForm");
+        const hiddenContainer = document.getElementById(
+            "selectedRecordIdsContainer"
+        );
+
+        if (!selectAll || !countLabel || !deleteButton || !deleteForm) {
+            return;
+        }
+
+        function updateSelection() {
+            const selected = checkboxes.filter(cb => cb.checked);
+
+            countLabel.textContent =
+                `${selected.length} record(s) selected`;
+
+            deleteButton.disabled = selected.length === 0;
+
+            selectAll.checked =
+                checkboxes.length > 0 &&
+                checkboxes.every(cb => cb.checked);
+
+            selectAll.indeterminate =
+                selected.length > 0 &&
+                selected.length < checkboxes.length;
+        }
+
+        selectAll.addEventListener("change", () => {
+            checkboxes.forEach(cb => {
+                cb.checked = selectAll.checked;
+            });
+
+            updateSelection();
+        });
+
+        checkboxes.forEach(cb => {
+            cb.addEventListener("change", updateSelection);
+        });
+
+        deleteForm.addEventListener("submit", event => {
+            const selected = checkboxes.filter(cb => cb.checked);
+
+            if (selected.length === 0) {
+                event.preventDefault();
+                alert("Please select at least one record.");
+                return;
+            }
+
+            const confirmed = confirm(
+                `Are you sure you want to delete ${selected.length} selected record(s)? This action cannot be undone.`
+            );
+
+            if (!confirmed) {
+                event.preventDefault();
+                return;
+            }
+
+            hiddenContainer.replaceChildren();
+
+            selected.forEach(cb => {
+                const input = document.createElement("input");
+                input.type = "hidden";
+                input.name = "SelectedRecordIds";
+                input.value = cb.value;
+                hiddenContainer.appendChild(input);
+            });
+        });
+
+        updateSelection();
+    })();
+</script>
