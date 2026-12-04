@@ -21,6 +21,7 @@ public class MDTasksModel : PageModel
     private bool _canManage;
     public bool CanManage => _canManage;
     public bool CanUpdate(DeliverableTarget target) => !IsGuest && (CanManage || target.AssignedUserId == _actor?.Id);
+    [BindProperty(SupportsGet = true)] public bool FromMyTasks { get; set; }
     [BindProperty] public string? TasksJson { get; set; } = "[]";
     [BindProperty] public List<long> SelectedTargets { get; set; } = new();
     [BindProperty] public Dictionary<long, Guid> Versions { get; set; } = new();
@@ -77,7 +78,7 @@ public class MDTasksModel : PageModel
                 { t.Language, t.AssignedUserId, Targets = t.Targets.Select(x => x.TargetNumber) }));
             await _db.SaveChangesAsync(); await transaction.CommitAsync();
             TempData["SuccessMessage"] = "Language tasks added.";
-            return RedirectToPage(new { id });
+            return RedirectToPage(new { id, fromMyTasks = FromMyTasks });
         }
         catch (DbUpdateException)
         {
@@ -160,7 +161,7 @@ public class MDTasksModel : PageModel
             TempData["SuccessMessage"] = UpdateAction == "Progress"
                 ? $"Updated {targets.Count} target(s). {TaskWorkflow.Duration(totalMinutes)} additional time distributed in total."
                 : $"Updated {targets.Count} target(s).";
-            return RedirectToPage(new { id });
+            return RedirectToPage(new { id, fromMyTasks = FromMyTasks });
         }
         catch (DbUpdateConcurrencyException)
         {

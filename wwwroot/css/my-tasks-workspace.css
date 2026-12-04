@@ -1,0 +1,20 @@
+/* Scoped to My Tasks; follows the portal Bootstrap theme. */
+.mytasks-workspace { --mt-accent: #2865b0; max-width: 1500px; margin-inline:auto; }
+.mytasks-workspace .mt-heading { padding: 1.25rem 1.5rem; border:1px solid var(--bs-border-color); border-radius:16px; background:var(--bs-body-bg); margin-bottom:1.25rem; }
+.mytasks-workspace .mt-eyebrow { font-size:.7rem; font-weight:700; letter-spacing:.12em; color:var(--bs-secondary-color); display:block; margin-bottom:.5rem; }
+.mytasks-workspace .mt-heading p { margin-bottom:0; }
+.mytasks-workspace .mt-metric { border-radius:14px; border-inline-start:4px solid var(--mt-accent); gap:.35rem; box-shadow:0 2px 8px #00000008; }
+.mytasks-workspace .mt-list-heading { display:flex; justify-content:space-between; align-items:center; gap:1rem; margin-bottom:1rem; }
+.mytasks-workspace .mt-task { border-radius:14px; scroll-margin-top:100px; box-shadow:0 3px 12px #0000000b; }
+.mytasks-workspace .mt-task .card-body { padding:1.35rem; }
+.mytasks-workspace .mt-task h2 { font-weight:700; }
+.mytasks-workspace .mt-status { background:var(--bs-primary-bg-subtle); color:var(--bs-primary-text-emphasis); padding:.55rem .75rem; white-space:normal; text-align:left; }
+.mytasks-workspace .mt-meta { padding:.65rem .85rem; background:var(--bs-tertiary-bg); border-radius:8px; }
+.mytasks-workspace .mt-table { margin-top:.75rem; font-size:.9rem; }
+.mytasks-workspace .mt-table th { background:var(--bs-tertiary-bg); font-size:.75rem; text-transform:uppercase; letter-spacing:.04em; }
+.mytasks-workspace .mt-table td,.mytasks-workspace .mt-table th { padding:.75rem; }
+.mytasks-workspace .mt-progress { display:flex; align-items:center; gap:.65rem; min-width:155px; }
+.mytasks-workspace progress { width:90px; height:8px; accent-color:var(--mt-accent); }
+.mytasks-workspace .mt-open { border-radius:8px; padding:.55rem 1rem; font-weight:600; }
+.mytasks-workspace .mt-task.mt-returned { outline:3px solid var(--mt-accent); outline-offset:3px; }
+@media(max-width:600px) { .mytasks-workspace .mt-heading,.mytasks-workspace .mt-task .card-body { padding:1rem; } .mytasks-workspace .mt-open { width:100%; } }

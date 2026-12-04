@@ -10,7 +10,14 @@
 }
 <h2>@Model.Deliverable.RecordID — @Model.Deliverable.DeliverableName</h2>
 <p>@Model.Deliverable.MilestoneName · @Model.Deliverable.DepartmentName</p>
-<a asp-page="/MD" class="btn btn-outline-secondary mb-3">← M &amp; D</a>
+@if (Model.FromMyTasks)
+{
+    <a asp-page="/MyTasks" asp-fragment="task-@Model.Deliverable.Id" class="btn btn-outline-secondary mb-3">← Back to My Tasks</a>
+}
+else
+{
+    <a asp-page="/MD" class="btn btn-outline-secondary mb-3">← M &amp; D</a>
+}
 @if (TempData["SuccessMessage"] is string message)
 { <div class="alert alert-success" role="status">@message</div> }
 <div asp-validation-summary="All" class="text-danger" role="alert"></div>
@@ -22,7 +29,7 @@
 <p>Each target has its own 14-step tracker. @if (Model.IsGuest) { <text>Guest access is read-only; you can review progress and step history.</text> } else { <text>Select one target for an individual update, or multiple targets to update them together.</text> } Cancelled targets retain their history and are not counted as completed.</p>
 @if (allTargets.Count > 0)
 {
-<form method="post" asp-page-handler="Update" asp-route-id="@Model.Deliverable.Id" id="progress-form" data-sequential="@(!Model.CanManage ? "true" : "false")">
+<form method="post" asp-page-handler="Update" asp-route-id="@Model.Deliverable.Id" asp-route-fromMyTasks="@Model.FromMyTasks" id="progress-form" data-sequential="@(!Model.CanManage ? "true" : "false")">
     @foreach (var task in Model.Tasks)
     {
         <section class="qms-language-section border rounded p-3 mb-4">
@@ -123,7 +130,7 @@
 @if (Model.CanManage)
 {
     <details class="border rounded p-3 mb-4"><summary>Add language tasks to this deliverable</summary>
-        <form method="post" asp-page-handler="Add" asp-route-id="@Model.Deliverable.Id" class="mt-3">
+        <form method="post" asp-page-handler="Add" asp-route-id="@Model.Deliverable.Id" asp-route-fromMyTasks="@Model.FromMyTasks" class="mt-3">
             <input type="hidden" asp-for="TasksJson" />
             <partial name="_LanguageTaskEditor" model="Model.ActiveUsers" />
             <button type="submit" class="btn btn-primary">Save new language tasks</button>

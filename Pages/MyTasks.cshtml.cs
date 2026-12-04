@@ -33,7 +33,8 @@ public class MyTasksModel : PageModel
         var access = new QMSApplication.Security.AccessService(_db);
         var actor = await access.Current(HttpContext);
         if (actor == null) return RedirectToPage("/Login");
-        var records = await access.Records(actor).OrderByDescending(x => x.CreatedAtUtc).ToListAsync();
+        var query = access.Records(actor);
+        var records = await query.OrderByDescending(x => x.CreatedAtUtc).ToListAsync();
         var ids = records.Select(x => x.Id).ToList();
         var targets = await access.Targets(actor).AsNoTracking().Where(x => ids.Contains(x.Task.DeliverableId))
             .Include(x => x.Task).Include(x => x.Steps).AsSplitQuery().ToListAsync();
