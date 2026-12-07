@@ -145,10 +145,6 @@
             box-sizing: border-box;
         }
 
-            .md-table-container.maximized .md-table {
-                min-width: 2300px;
-            }
-
     .md-table-toolbar {
         display: flex;
         justify-content: flex-end;
@@ -173,12 +169,11 @@
         border-collapse: separate;
         border-spacing: 0;
         width: max-content;
-        min-width: 2300px;
     }
 
         .md-table th,
         .md-table td {
-            padding: 10px 12px;
+            padding: 7px 8px;
             border-right: 1px solid #dddddd;
             border-bottom: 1px solid #dddddd;
             text-align: left;
@@ -242,6 +237,65 @@
         .md-table tbody tr:nth-child(even) td:nth-child(1) {
             background-color: #f8f9fa;
         }
+
+    #mdTableContainer {
+        --md-checkbox-width: 34px;
+        --md-record-width: 90px;
+        --md-toolbar-height: 42px;
+    }
+
+    #mdTableContainer .maximize-button { height: 30px; padding: 2px 9px; font-size: 15px; }
+    #mdTableContainer .md-table :is(th, td):first-child { padding: 7px 5px; }
+    #mdTableContainer .md-table thead th {
+        max-width: 8rem;
+        white-space: normal;
+        vertical-align: middle;
+        overflow-wrap: anywhere;
+    }
+    #mdTableContainer .md-table thead th:nth-child(2) { max-width: var(--md-record-width); }
+
+    #mdTableContainer td[data-md-field] { --md-text-limit: 10rem; }
+    #mdTableContainer td[data-md-wide] { --md-text-limit: 15rem; }
+    #mdTableContainer .md-cell-text {
+        display: block;
+        min-width: 0;
+        max-width: var(--md-text-limit);
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+    }
+    #mdTableContainer .md-cell-field {
+        display: flex;
+        align-items: flex-start;
+        max-width: var(--md-text-limit);
+    }
+    #mdTableContainer .md-cell-field:not(.is-expanded) .md-cell-text {
+        overflow: hidden;
+        white-space: nowrap;
+        text-overflow: ellipsis;
+    }
+    #mdTableContainer .md-cell-toggle {
+        flex: 0 0 auto;
+        margin-left: 4px;
+        padding: 0 4px;
+        min-width: 32px;
+        border: 1px solid currentColor;
+        border-radius: 4px;
+        background: transparent;
+        color: var(--pmt-link, var(--qms-blue, #1f3c88));
+        font: inherit;
+        font-size: .75rem;
+        line-height: 18px;
+        cursor: pointer;
+    }
+    #mdTableContainer .md-cell-toggle:hover { text-decoration: underline; }
+    #mdTableContainer .md-cell-toggle:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+    @@media print {
+        #mdTableContainer .md-cell-field:not(.is-expanded) .md-cell-text {
+            overflow: visible;
+            white-space: pre-wrap;
+        }
+        #mdTableContainer .md-cell-toggle { display: none; }
+    }
 
     .record-id {
         font-weight: bold;
@@ -620,7 +674,7 @@
             <table class="md-table">
                 <thead>
                     <tr>
-                        <th style="min-width: 45px;">
+                        <th>
                             @if (Model.CanDeleteAny)
                             {
                             <input type="checkbox"
@@ -666,22 +720,22 @@
                                 }
                             </td>
                             <td class="record-id">@record.RecordID</td>
-                            <td>@record.DepartmentName</td>
-                            <td>@record.MilestoneName</td>
-                            <td>@record.DeliverableName</td>
+                            <td data-md-field="Department name"><span class="md-cell-text">@record.DepartmentName</span></td>
+                            <td data-md-field="Milestone name"><span class="md-cell-text">@record.MilestoneName</span></td>
+                            <td data-md-field="Deliverable name" data-md-wide><span class="md-cell-text">@record.DeliverableName</span></td>
                             <td><a asp-page="/MDTasks" asp-route-id="@record.DeliverableId">@record.TaskCount language tasks</a></td>
-                            <td>@record.DeliverableType</td>
+                            <td data-md-field="Deliverable type"><span class="md-cell-text">@record.DeliverableType</span></td>
                             <td>@record.MilestoneTargetDate</td>
                             <td>@record.DeliverableTargetDate</td>
-                            <td>@record.AssignedTo</td>
-                            <td>@record.ScheduleDeviation</td>
-                            <td>@record.DeliverableActivity</td>
-                            <td>@record.DeviationReason</td>
+                            <td data-md-field="Assigned to"><span class="md-cell-text">@record.AssignedTo</span></td>
+                            <td data-md-field="Schedule deviation"><span class="md-cell-text">@record.ScheduleDeviation</span></td>
+                            <td data-md-field="Deliverable activity"><span class="md-cell-text">@record.DeliverableActivity</span></td>
+                            <td data-md-field="Reason for schedule deviation" data-md-wide><span class="md-cell-text">@record.DeviationReason</span></td>
                             <td>@record.DeliverableActualCompletedDate</td>
                             <td>@record.MilestoneAchievedDate</td>
                             <td><span class="qms-status" data-status="@record.Status">@record.Status</span></td>
-                            <td>@record.Remarks</td>
-                            <td>@record.UGs</td>
+                            <td data-md-field="Remarks" data-md-wide><span class="md-cell-text">@record.Remarks</span></td>
+                            <td data-md-field="UGs" data-md-wide><span class="md-cell-text">@record.UGs</span></td>
 
                             <!-- VIEW AND AUTHORIZED DELETE -->
                             <td>
@@ -719,6 +773,67 @@
                     }
                 </tbody>
             </table>
+            <script>
+                (() => {
+                    const table = document.querySelector("#mdTableContainer .md-table");
+                    if (!table) return;
+
+                    const fields = Array.from(table.querySelectorAll("td[data-md-field]"), (cell, index) => {
+                        const text = cell.querySelector(".md-cell-text");
+                        const recordId = cell.parentElement.querySelector(".record-id").textContent.trim();
+                        const field = document.createElement("span");
+                        field.className = "md-cell-field";
+                        text.id = "md-cell-text-" + index;
+                        const toggle = document.createElement("button");
+                        toggle.type = "button";
+                        toggle.className = "md-cell-toggle";
+                        toggle.setAttribute("aria-controls", text.id);
+                        toggle.hidden = true;
+
+                        function setExpanded(expanded) {
+                            field.classList.toggle("is-expanded", expanded);
+                            toggle.setAttribute("aria-expanded", String(expanded));
+                            toggle.setAttribute("aria-label", (expanded ? "Collapse " : "Expand ") +
+                                cell.dataset.mdField + " for " + recordId);
+                            toggle.textContent = expanded ? "Less" : "More";
+                        }
+
+                        setExpanded(false);
+                        toggle.addEventListener("click", () => {
+                            setExpanded(toggle.getAttribute("aria-expanded") !== "true");
+                            scheduleRefresh();
+                        });
+                        field.append(text, toggle);
+                        cell.append(field);
+                        return { field, text, toggle };
+                    });
+
+                    function refresh() {
+                        // Compare the full text against the field before the button takes its share.
+                        const visibility = fields.map(({ field, text, toggle }) =>
+                            toggle.getAttribute("aria-expanded") === "true" ||
+                            text.scrollWidth > field.clientWidth || /[\r\n]/.test(text.textContent.trim()));
+                        fields.forEach(({ toggle }, index) => { toggle.hidden = !visibility[index]; });
+                    }
+
+                    let queued = false;
+                    function scheduleRefresh() {
+                        if (queued) return;
+                        queued = true;
+                        requestAnimationFrame(() => {
+                            queued = false;
+                            refresh();
+                        });
+                    }
+
+                    refresh();
+                    if ("ResizeObserver" in window) {
+                        new ResizeObserver(scheduleRefresh).observe(table);
+                    }
+                    window.addEventListener("resize", scheduleRefresh);
+                    if (document.fonts) document.fonts.ready.then(scheduleRefresh);
+                })();
+            </script>
         </div>
     }
     else
