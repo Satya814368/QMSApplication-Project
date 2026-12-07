@@ -108,3 +108,60 @@
     .mt-member > summary { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); }
     .mt-member-label { display: none; }
 }
+
+
+/* My Team workspace redesign: scoped to this module only. */
+.mt-workspace {
+    width: 100%; max-width: none; margin: 0; gap: 20px;
+    container-type: inline-size;
+}
+.mt-workspace .mt-hero {
+    background: var(--mt-surface); color: var(--mt-ink);
+    border: 1px solid var(--mt-border); border-radius: 12px;
+    padding: 16px 22px; gap: 12px; align-items: center;
+}
+.mt-workspace .mt-hero h1 { color: var(--mt-ink); font-size: 1.8rem; margin: 0 0 4px; }
+.mt-workspace .mt-hero p { color: var(--mt-muted); max-width: none; font-size: .9rem; }
+.mt-workspace .mt-hero .mt-eyebrow { color: var(--mt-blue); font-size: .7rem; margin-bottom: 4px; }
+.qms-app .mt-workspace .mt-hero .mt-hero-link { background: var(--mt-blue); color: white; border-color: var(--mt-blue); }
+.qms-app .mt-workspace .mt-hero .mt-hero-link:hover { filter: brightness(.88); }
+.mt-workspace .mt-hero a:focus-visible { outline-color: var(--mt-blue); }
+.mt-workspace .mt-metrics { gap: 16px; }
+.mt-workspace .mt-metrics > div { border-radius: 12px; border-inline-start: 4px solid var(--mt-blue); padding: 16px 22px; box-shadow: 0 3px 12px #102c5409; }
+.mt-workspace .mt-metrics > div:nth-child(2) { border-inline-start-color: #16856b; }
+.mt-workspace .mt-metrics > div:nth-child(3) { border-inline-start-color: #b7791f; }
+.mt-workspace .mt-metrics dt { font-size: .86rem; }
+.mt-workspace .mt-metrics dd { font-size: 2.15rem; letter-spacing: -.04em; margin-top: 8px; }
+.mt-workspace .mt-section-title h2 { font-size: 1.35rem; }
+.mt-workspace .mt-team-grid { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 20px; }
+.mt-workspace .mt-team { border-radius: 14px; box-shadow: 0 4px 16px #102c540b; padding: 0 0 12px; }
+.mt-workspace .mt-card-heading { padding: 20px 22px 16px; gap: 14px; }
+.mt-workspace .mt-card-heading h3 { font-size: 1.3rem; }
+.mt-workspace .mt-monogram { width: 54px; height: 54px; font-size: 1.4rem; background: var(--mt-soft); border-radius: 14px; }
+.mt-workspace .mt-leadership { padding: 0 22px 18px; gap: 12px; }
+.mt-workspace .mt-leadership > div { background: var(--mt-soft); border: 1px solid var(--mt-border); border-radius: 10px; padding: 14px; min-width: 0; }
+.mt-workspace .mt-leadership dt { text-transform: uppercase; letter-spacing: .06em; font-size: .72rem; }
+.mt-workspace .mt-leadership dd { font-size: 1.03rem; font-weight: 750; margin-top: 7px; }
+.mt-workspace .mt-team > .mt-disclosure { margin: 0 22px 10px; border: 1px solid var(--mt-border); border-radius: 10px; }
+.mt-workspace .mt-team > .mt-disclosure > summary { padding: 13px 38px 13px 14px; border-radius: 9px; }
+.mt-workspace .mt-team > .mt-disclosure:nth-of-type(1) > summary { background: var(--mt-soft); }
+.mt-workspace .mt-team > .mt-disclosure:has(> .mt-settings) > summary { color: var(--mt-blue); background: var(--mt-soft); }
+.mt-workspace .mt-team > .mt-disclosure:has(> .mt-settings) > summary::before { content: "\2699"; font-size: 1.15rem; }
+.mt-workspace .mt-team > .mt-delete-panel { border-color: #b4231855; }
+.mt-workspace .mt-team > .mt-delete-panel > summary { color: #b42318; background: #b4231809; }
+[data-pmt-color="dark"] .mt-workspace .mt-team > .mt-delete-panel > summary { color: #fda4af; }
+.mt-workspace .mt-team > .mt-delete-panel > summary::before { content: "!"; display: grid; place-items: center; width: 20px; height: 20px; border: 1px solid currentColor; border-radius: 50%; }
+.mt-workspace .mt-roster { padding: 12px 14px; }
+.mt-workspace .mt-disclosure > .mt-muted { padding: 12px 14px; }
+.mt-workspace .mt-team > .mt-muted { margin: 0 22px 12px; }
+@container (max-width: 820px) {
+    .mt-workspace .mt-team-grid { grid-template-columns: minmax(0,1fr); }
+}
+@container (max-width: 540px) {
+    .mt-workspace .mt-metrics { grid-template-columns: minmax(0,1fr); gap: 8px; }
+    .mt-workspace .mt-metrics > div { padding: 12px 16px; }
+    .mt-workspace .mt-metrics dd { font-size: 1.65rem; }
+    .mt-workspace .mt-leadership { grid-template-columns: minmax(0,1fr); }
+    .mt-workspace .mt-card-heading, .mt-workspace .mt-leadership { padding-inline: 14px; }
+    .mt-workspace .mt-team > .mt-disclosure { margin-inline: 14px; }
+}

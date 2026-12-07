@@ -169,7 +169,7 @@
                 }
                 @if (Model.CanDeleteTeam(team.Id))
                 {
-                    <details class="mt-disclosure" open="@(Model.DeletingTeamId == team.Id)">
+                    <details class="mt-disclosure mt-delete-panel" open="@(Model.DeletingTeamId == team.Id)">
                         <summary>Delete team</summary>
                         @if (Model.TeamHasWork(team.Id))
                         {
