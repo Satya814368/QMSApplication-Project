@@ -18,3 +18,11 @@
 .mytasks-workspace .mt-open { border-radius:8px; padding:.55rem 1rem; font-weight:600; }
 .mytasks-workspace .mt-task.mt-returned { outline:3px solid var(--mt-accent); outline-offset:3px; }
 @media(max-width:600px) { .mytasks-workspace .mt-heading,.mytasks-workspace .mt-task .card-body { padding:1rem; } .mytasks-workspace .mt-open { width:100%; } }
+
+/* Compact task workspace; preserve task anchors and all target rows. */
+.mytasks-workspace{width:100%;max-width:none;margin:0;padding-inline:0!important;padding-block:.35rem!important}
+.mytasks-workspace .mt-heading{padding:.65rem .9rem;margin-bottom:.6rem;border-radius:10px}.mytasks-workspace .mt-eyebrow{margin-bottom:.2rem}.mytasks-workspace .mt-heading h1{font-size:1.55rem;margin-bottom:.2rem!important}.mytasks-workspace .mt-heading p{font-size:.86rem}
+.mytasks-workspace>.row{--bs-gutter-x:.6rem;--bs-gutter-y:.5rem;margin-bottom:.65rem!important}.mytasks-workspace .mt-metric{padding:.55rem .8rem!important;gap:.15rem;border-radius:9px}.mytasks-workspace .mt-metric>span{font-size:.82rem}.mytasks-workspace .mt-metric strong{line-height:1.2}
+.mytasks-workspace .mt-list-heading{gap:.5rem;margin-bottom:.45rem}.mytasks-workspace .mt-task{margin-bottom:.55rem!important;border-radius:10px;scroll-margin-top:100px}.mytasks-workspace .mt-task .card-body{padding:.65rem .85rem}.mytasks-workspace .mt-task h2{font-size:1.05rem;overflow-wrap:anywhere}.mytasks-workspace .mt-task p{margin-bottom:.35rem!important;overflow-wrap:anywhere}.mytasks-workspace .mt-status{padding:.3rem .55rem}.mytasks-workspace .mt-meta{padding:.35rem .55rem;border-radius:6px;font-size:.86rem}
+.mytasks-workspace .mt-table{margin-top:.25rem;margin-bottom:.4rem;font-size:.86rem;width:100%;table-layout:auto}.mytasks-workspace .mt-table td,.mytasks-workspace .mt-table th{padding:.35rem .55rem;overflow-wrap:anywhere}.mytasks-workspace .mt-progress{gap:.4rem;min-width:120px}.mytasks-workspace progress{width:76px;height:7px}.mytasks-workspace .mt-open{padding:.35rem .75rem;border-radius:6px;font-size:.86rem}
+@media(max-width:600px){.mytasks-workspace .mt-heading,.mytasks-workspace .mt-task .card-body{padding:.65rem}.mytasks-workspace .mt-table td,.mytasks-workspace .mt-table th{padding:.35rem}.mytasks-workspace .mt-open{width:100%}}
