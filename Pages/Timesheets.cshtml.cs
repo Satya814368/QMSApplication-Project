@@ -75,7 +75,7 @@ public class TimesheetsModel : PageModel
         if (RoleName == "Guest") return RedirectToPage("/AccessDenied");
         IsManager = RoleName is "Admin" or "Manager";
         CanReview = RoleName is "Admin" or "Manager" or "Team Lead";
-        Employees = await ScopedUsers().AsNoTracking().OrderBy(x => x.FullName).ToListAsync();
+        Employees = await ScopedUsers().AsNoTracking().Include(x => x.Department).OrderBy(x => x.FullName).ToListAsync();
         Entries = await VisibleEntries().AsNoTracking().Include(x => x.User).Include(x => x.Target).ThenInclude(x => x!.Task)
             .Include(x => x.Target).ThenInclude(x => x!.Steps)
             .OrderBy(x => x.EndUtc != null).ThenByDescending(x => x.StartUtc).Take(250).ToListAsync();
@@ -108,18 +108,23 @@ public class TimesheetsModel : PageModel
         entry.EndUtc = stoppedAt; entry.WorkMinutes = WorkMinutes(entry.StartUtc, stoppedAt);
         Audit(entry, "Stop", $"Recorded minutes: {entry.WorkMinutes}"); await db.SaveChangesAsync(); return null;
     });
-    public Task<IActionResult> OnPostMeetingAsync(long userId, string kind, string description, DateTime day, string start, string end) => Update(async () =>
+    public Task<IActionResult> OnPostMeetingAsync(long[] userIds, string kind, string description, DateTime day, string start, string end) => Update(async () =>
     {
         if (!IsManager) return "Only managers can add meetings.";
-        if (!await ScopedUsers().AnyAsync(x => x.Id == userId)) return "Employee is outside your scope.";
+        if (!ModelState.IsValid || userIds == null || userIds.Length == 0) return "Select valid employees and session details.";
+        var ids = userIds.Distinct().ToArray();
+        if (await ScopedUsers().CountAsync(x => ids.Contains(x.Id)) != ids.Length) return "Employee is outside your scope.";
         if (kind is not ("Meeting" or "Training" or "Session")) return "Invalid session type.";
         if (!TimeSpan.TryParse(start, out var a) || !TimeSpan.TryParse(end, out var b) || a < TimeSpan.FromHours(9) || b > TimeSpan.FromHours(18) || b <= a || day.Date > Local(DateTime.UtcNow).Date) return "Invalid meeting date or office hours.";
         var localStart = day.Date.Add(a); var localEnd = day.Date.Add(b);
         var utcStart = TimeZoneInfo.ConvertTimeToUtc(localStart, IndiaZone); var utcEnd = TimeZoneInfo.ConvertTimeToUtc(localEnd, IndiaZone);
         var minutes = WorkMinutes(utcStart, utcEnd); if (minutes == 0) return "No working minutes in the selected period.";
-        if (await db.TimeEntries.AnyAsync(x => x.UserId == userId && x.StartUtc < utcEnd && (x.EndUtc == null || x.EndUtc > utcStart))) return "Time overlaps an existing entry. Resolve the overlap first.";
-        var entry = new TimeEntry { UserId = userId, Kind = kind, Description = (description ?? "").Trim()[..Math.Min((description ?? "").Trim().Length, 120)], StartUtc = utcStart, EndUtc = utcEnd, WorkMinutes = minutes, CreatedUtc = DateTime.UtcNow, CreatedById = actor.Id };
-        db.TimeEntries.Add(entry); await db.SaveChangesAsync(); Audit(entry, "ManagerMeeting"); await db.SaveChangesAsync(); return null;
+        if (await db.TimeEntries.AnyAsync(x => ids.Contains(x.UserId) && x.StartUtc < utcEnd && (x.EndUtc == null || x.EndUtc > utcStart))) return "Time overlaps an existing entry. Resolve the overlap first.";
+        var entries = ids.Select(userId => new TimeEntry { UserId = userId, Kind = kind, Description = (description ?? "").Trim()[..Math.Min((description ?? "").Trim().Length, 120)], StartUtc = utcStart, EndUtc = utcEnd, WorkMinutes = minutes, CreatedUtc = DateTime.UtcNow, CreatedById = actor.Id }).ToList();
+        await using var transaction = await db.Database.BeginTransactionAsync();
+        db.TimeEntries.AddRange(entries); await db.SaveChangesAsync();
+        foreach (var entry in entries) Audit(entry, "ManagerMeeting");
+        await db.SaveChangesAsync(); await transaction.CommitAsync(); return null;
     });
     public Task<IActionResult> OnPostSubmitAsync(long entryId) => Update(async () =>
     {
