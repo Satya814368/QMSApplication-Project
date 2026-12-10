@@ -41,17 +41,12 @@ public class TimesheetsModel : PageModel
     }
     private IQueryable<PortalUser> ScopedUsers()
     {
-        var q = db.PortalUsers.Where(u => u.IsActive && u.IsApproved);
+        var q = db.PortalUsers.Where(u => u.IsActive && u.IsApproved && u.Role.Trim().ToLower() != "guest");
         if (RoleName == "Admin") return q;
         if (RoleName == "Manager")
         {
-            var teams = new AccessService(db).ManagedTeams(actor).Select(t => t.Id);
-            return q.Where(u => u.Id == actor.Id || (actor.DepartmentId != null && u.DepartmentId == actor.DepartmentId && actor.ManagerDepartmentScope) || db.TeamMemberships.Any(m => m.UserId == u.Id && teams.Contains(m.TeamId)) || db.Teams.Any(t => t.LeadUserId == u.Id && teams.Contains(t.Id)));
-        }
-        if (RoleName == "Team Lead")
-        {
-            var teams = new AccessService(db).ManagedTeams(actor).Select(t => t.Id);
-            return q.Where(u => u.Id == actor.Id || db.TeamMemberships.Any(m => m.UserId == u.Id && teams.Contains(m.TeamId)));
+            // Timesheets are scoped strictly to the manager's current department.
+            return q.Where(u => actor.DepartmentId.HasValue && u.DepartmentId == actor.DepartmentId);
         }
         return q.Where(u => u.Id == actor.Id);
     }
@@ -61,11 +56,9 @@ public class TimesheetsModel : PageModel
         if (RoleName == "Admin") return entries;
         if (!CanReview) return entries.Where(e => e.UserId == actor.Id);
 
-        // Use the team that owns the work, even after the worker transfers out.
-        var visibleTargets = new AccessService(db).Targets(actor).Select(t => t.Id);
+        // Both task and session records follow the employee's current department.
         var visibleUsers = ScopedUsers().Select(u => u.Id);
-        return entries.Where(e => e.UserId == actor.Id ||
-            (e.TargetId.HasValue ? visibleTargets.Contains(e.TargetId.Value) : visibleUsers.Contains(e.UserId)));
+        return entries.Where(e => visibleUsers.Contains(e.UserId));
     }
     private async Task<IActionResult?> Prepare()
     {
@@ -74,9 +67,9 @@ public class TimesheetsModel : PageModel
         actor = found;
         if (RoleName == "Guest") return RedirectToPage("/AccessDenied");
         IsManager = RoleName is "Admin" or "Manager";
-        CanReview = RoleName is "Admin" or "Manager" or "Team Lead";
+        CanReview = IsManager;
         Employees = await ScopedUsers().AsNoTracking().Include(x => x.Department).OrderBy(x => x.FullName).ToListAsync();
-        Entries = await VisibleEntries().AsNoTracking().Include(x => x.User).Include(x => x.Target).ThenInclude(x => x!.Task)
+        Entries = await VisibleEntries().AsNoTracking().Include(x => x.User).ThenInclude(x => x.Department).Include(x => x.Target).ThenInclude(x => x!.Task)
             .Include(x => x.Target).ThenInclude(x => x!.Steps)
             .OrderBy(x => x.EndUtc != null).ThenByDescending(x => x.StartUtc).Take(250).ToListAsync();
         Targets = await db.DeliverableTargets.AsNoTracking().Include(x => x.Task)
@@ -108,9 +101,9 @@ public class TimesheetsModel : PageModel
         entry.EndUtc = stoppedAt; entry.WorkMinutes = WorkMinutes(entry.StartUtc, stoppedAt);
         Audit(entry, "Stop", $"Recorded minutes: {entry.WorkMinutes}"); await db.SaveChangesAsync(); return null;
     });
-    public Task<IActionResult> OnPostMeetingAsync(long[] userIds, string kind, string description, DateTime day, string start, string end) => Update(async () =>
+    public Task<IActionResult> OnPostMeetingAsync(long[] userIds, string kind, string? description, DateTime day, string start, string end) => Update(async () =>
     {
-        if (!IsManager) return "Only managers can add meetings.";
+        if (!IsManager) return "Only Admin or Manager can add meetings.";
         if (!ModelState.IsValid || userIds == null || userIds.Length == 0) return "Select valid employees and session details.";
         var ids = userIds.Distinct().ToArray();
         if (await ScopedUsers().CountAsync(x => ids.Contains(x.Id)) != ids.Length) return "Employee is outside your scope.";
@@ -119,11 +112,12 @@ public class TimesheetsModel : PageModel
         var localStart = day.Date.Add(a); var localEnd = day.Date.Add(b);
         var utcStart = TimeZoneInfo.ConvertTimeToUtc(localStart, IndiaZone); var utcEnd = TimeZoneInfo.ConvertTimeToUtc(localEnd, IndiaZone);
         var minutes = WorkMinutes(utcStart, utcEnd); if (minutes == 0) return "No working minutes in the selected period.";
-        if (await db.TimeEntries.AnyAsync(x => ids.Contains(x.UserId) && x.StartUtc < utcEnd && (x.EndUtc == null || x.EndUtc > utcStart))) return "Time overlaps an existing entry. Resolve the overlap first.";
-        var entries = ids.Select(userId => new TimeEntry { UserId = userId, Kind = kind, Description = (description ?? "").Trim()[..Math.Min((description ?? "").Trim().Length, 120)], StartUtc = utcStart, EndUtc = utcEnd, WorkMinutes = minutes, CreatedUtc = DateTime.UtcNow, CreatedById = actor.Id }).ToList();
+        var conflicts = await db.TimeEntries.Where(x => ids.Contains(x.UserId) && x.StartUtc < utcEnd && (x.EndUtc == null || x.EndUtc > utcStart)).Select(x => x.UserId).Distinct().ToListAsync();
+        if (conflicts.Count > 0) return "Time overlaps an existing entry for: " + string.Join(", ", Employees.Where(u => conflicts.Contains(u.Id)).Select(u => u.FullName)) + ". No sessions were added. Select another time.";
+        var entries = ids.Select(userId => new TimeEntry { UserId = userId, Kind = kind, Description = (description ?? "").Trim()[..Math.Min((description ?? "").Trim().Length, 120)], StartUtc = utcStart, EndUtc = utcEnd, WorkMinutes = minutes, CreatedUtc = DateTime.UtcNow, CreatedById = actor.Id, Status = "Approved", ReviewedUtc = DateTime.UtcNow, ReviewedById = actor.Id, ReviewComment = "Directly recorded by Admin/Manager" }).ToList();
         await using var transaction = await db.Database.BeginTransactionAsync();
         db.TimeEntries.AddRange(entries); await db.SaveChangesAsync();
-        foreach (var entry in entries) Audit(entry, "ManagerMeeting");
+        foreach (var entry in entries) Audit(entry, "ManagerMeeting", "Directly recorded and approved");
         await db.SaveChangesAsync(); await transaction.CommitAsync(); return null;
     });
     public Task<IActionResult> OnPostSubmitAsync(long entryId) => Update(async () =>
