@@ -40,9 +40,12 @@ public class ReportsModel : PageModel
     public List<TimesheetRow> Timesheets { get; private set; } = new();
     public List<AuditRow> Audits { get; private set; } = new();
     public List<StatusRow> StatusSummary { get; private set; } = new();
-    public string[] Sections { get; } = { "overview", "deliverables", "workflow", "timesheets", "teams", "delays", "management", "audit", "risks" };
+    public string[] Sections { get; } = { "overview", "deliverables", "workflow", "timesheets", "delays", "management", "audit", "risks" };
     public List<StatusRow> WorkflowStages { get; private set; } = new();
     public List<TeamRow> TeamSummary { get; private set; } = new();
+    public bool GroupedTrends { get; private set; }
+    public List<TrendGroup> DepartmentTrends { get; private set; } = new();
+    public sealed record TrendGroup(string Name, List<TrendRow> Rows);
     public List<TrendRow> CompletionTrend { get; private set; } = new();
     public List<MDEntity> DelayedRecords { get; private set; } = new();
     public List<KindRow> TimeKinds { get; private set; } = new();
@@ -59,6 +62,69 @@ public class ReportsModel : PageModel
     public sealed record TimesheetRow(string Employee, string Kind, string Description, DateTime StartUtc, int Minutes, string Status);
     public sealed record AuditRow(DateTime AtUtc, string Actor, string Record, string Action, string Field);
     public sealed record StatusRow(string Name, int Count);
+
+    [BindProperty(SupportsGet = true)] public long? TimeDepartment { get; set; }
+    [BindProperty(SupportsGet = true)] public long? TimeEmployee { get; set; }
+    [BindProperty(SupportsGet = true)] public string? TimeActivity { get; set; }
+    [BindProperty(SupportsGet = true)] public string? TimePeriod { get; set; } = "month";
+    public bool TimeAdmin { get; private set; }
+    public string? TimeError { get; private set; }
+    public List<TimeOption> TimeDepartments { get; private set; } = new();
+    public List<TimeOption> TimeEmployees { get; private set; } = new();
+    public List<TimeGroup> TimeGroups { get; private set; } = new();
+    public string[] Activities { get; } = { "Task", "Meeting", "Training", "Session" };
+    public sealed record TimeOption(long Id, string Name);
+    public sealed record TimeMonth(string Month, string Kind, int Minutes);
+    public sealed record TimeGroup(string Name, List<KindRow> Kinds, List<TimeMonth> Months);
+    public static string Duration(int minutes) => $"{minutes / 60}h {minutes % 60}m";
+
+    private async Task LoadTimeAnalysis(PortalUser actor, string role)
+    {
+        TimeAdmin = role == "Admin";
+        var users = _db.PortalUsers.AsNoTracking().Where(u => u.Role.Trim().ToLower() != "guest");
+        if (role == "Manager") users = users.Where(u => actor.DepartmentId.HasValue && u.DepartmentId == actor.DepartmentId);
+        else if (!TimeAdmin) users = users.Where(u => u.Id == actor.Id);
+        var departments = await _db.Departments.AsNoTracking().Where(d => role == "Admin" || d.Id == actor.DepartmentId).OrderBy(d => d.Name).Select(d => new TimeOption(d.Id, d.Name)).ToListAsync();
+        TimeDepartments = departments;
+        if (TimeAdmin) TimeDepartments.Add(new TimeOption(0, "No department"));
+        if (TimeAdmin && TimeDepartment.HasValue) users = TimeDepartment == 0 ? users.Where(u => u.DepartmentId == null) : users.Where(u => u.DepartmentId == TimeDepartment);
+        TimeEmployees = await users.OrderBy(u => u.FullName).Select(u => new TimeOption(u.Id, u.FullName)).ToListAsync();
+        if (TimeEmployee.HasValue) users = users.Where(u => u.Id == TimeEmployee);
+        var today = DateOnly.FromDateTime(DateTime.UtcNow.AddMinutes(330));
+        var month = new DateOnly(today.Year, today.Month, 1);
+        DateOnly start = month, end = today;
+        switch (TimePeriod) {
+            case "today": start = today; break;
+            case "week": start = today.AddDays(-((int)today.DayOfWeek + 6) % 7); break;
+            case "lastmonth": start = month.AddMonths(-1); end = month.AddDays(-1); break;
+            case "3": start = month.AddMonths(-2); break;
+            case "6": start = month.AddMonths(-5); break;
+            case "year": start = new DateOnly(today.Year, 1, 1); break;
+            case "custom": if (!From.HasValue || !To.HasValue) { TimeError = "Select both dates."; return; } start = From.Value; end = To.Value; break;
+            default: TimePeriod = "month"; break;
+        }
+        if (start > end || end == DateOnly.MaxValue || start.Year < 1900 || end.DayNumber - start.DayNumber > 3660) { TimeError = "Select a valid date range of up to ten years."; return; }
+        var utcStart = start.ToDateTime(TimeOnly.MinValue).AddMinutes(-330);
+        var utcEnd = end.AddDays(1).ToDateTime(TimeOnly.MinValue).AddMinutes(-330);
+        var ids = users.Select(u => u.Id);
+        var entries = _db.TimeEntries.AsNoTracking().Where(e => ids.Contains(e.UserId) && e.StartUtc >= utcStart && e.StartUtc < utcEnd && e.WorkMinutes != null);
+        if (!string.IsNullOrEmpty(TimeActivity)) entries = entries.Where(e => e.Kind == TimeActivity);
+        var rows = await entries.Select(e => new { e.User.DepartmentId, e.Kind, e.StartUtc, Minutes = e.WorkMinutes ?? 0 }).ToListAsync();
+        var groups = TimeAdmin || role == "Manager" ? TimeDepartments.Where(d => !TimeAdmin || !TimeDepartment.HasValue || d.Id == TimeDepartment).ToList() : new List<TimeOption> { new TimeOption(actor.DepartmentId ?? 0, "My recorded time") };
+        foreach (var d in groups) {
+            var selected = rows.Where(r => (r.DepartmentId ?? 0) == d.Id).ToList();
+            var kinds = selected.GroupBy(r => r.Kind).Select(g => new KindRow(g.Key ?? "Other", g.Sum(r => r.Minutes))).ToList();
+            var months = selected.GroupBy(r => new { Month = r.StartUtc.AddMinutes(330).ToString("yyyy-MM", System.Globalization.CultureInfo.InvariantCulture), Kind = r.Kind ?? "Other" }).Select(g => new TimeMonth(g.Key.Month, g.Key.Kind, g.Sum(r => r.Minutes))).OrderBy(r => r.Month).ToList();
+            for (var cursor = new DateOnly(start.Year, start.Month, 1); cursor <= end; cursor = cursor.AddMonths(1)) {
+                var key = cursor.ToString("yyyy-MM", System.Globalization.CultureInfo.InvariantCulture);
+                foreach (var kind in Activities)
+                    if (!months.Any(m => m.Month == key && m.Kind == kind)) months.Add(new TimeMonth(key, kind, 0));
+                if (cursor.Year == end.Year && cursor.Month == end.Month) break;
+            }
+            months = months.OrderBy(m => m.Month).ToList();
+            TimeGroups.Add(new TimeGroup(d.Name, kinds, months));
+        }
+    }
 
     private async Task<(PortalUser? Actor, IQueryable<MDEntity>? Query)> Authorized()
     {
@@ -89,9 +155,14 @@ public class ReportsModel : PageModel
         {
             Section = "overview";
         }
-        if (From.HasValue && To.HasValue && From > To) { ModelState.AddModelError("", "Start date must not exceed end date."); return Page(); }
+        if (Section != "timesheets" && From.HasValue && To.HasValue && From > To) { ModelState.AddModelError("", "Start date must not exceed end date."); return Page(); }
         var role = AccessService.Role(actor);
         ScopeLabel = role switch { "Admin" => "All departments", "Manager" => "Authorized teams / department", "Team Lead" => "My team", "User" => "My assigned work", _ => "Read-only deliverables" };
+        if (Section == "timesheets") {
+            if (role == "Guest") return RedirectToPage("/AccessDenied");
+            await LoadTimeAnalysis(actor, role);
+            return Page();
+        }
         if (Section == "risks") {
             var risks = RiskIssueAccess.Visible(_db, actor).AsNoTracking();
             if (!string.IsNullOrWhiteSpace(Search)) risks = risks.Where(x => x.Title.Contains(Search) || x.Description.Contains(Search));
@@ -157,7 +228,7 @@ public class ReportsModel : PageModel
                 }).ToList();
             }
         }
-        if (Section is "timesheets" or "overview" or "teams" or "management")
+        if (Section is "timesheets" or "overview" or "management")
         {
             // Employees can see only their own time. Managers and team leads see members of teams they manage.
             var access = new AccessService(_db);
@@ -184,7 +255,7 @@ public class ReportsModel : PageModel
             Timesheets = await entries.OrderByDescending(e => e.StartUtc).Take(200)
                 .Select(e => new TimesheetRow(e.User.FullName, e.Kind, e.Description, e.StartUtc, e.WorkMinutes ?? 0, e.Status)).ToListAsync();
         }
-        if (Section is "overview" or "teams" or "management")
+        if (Section is "overview" or "management")
         {
             // Aggregate only the actor's authorized deliverables; team names come from the scoped records.
             var teamRows = await filtered.GroupBy(r => r.DepartmentName)
@@ -214,18 +285,50 @@ public class ReportsModel : PageModel
             if (TrendError == null)
             {
                 TrendRange = $"{start:dd MMM yyyy} – {end:dd MMM yyyy}";
-                var dates = await filtered.Where(r =>
-                    (r.DeliverableTargetDate >= start && r.DeliverableTargetDate <= end) ||
-                    (r.DeliverableActualCompletedDate >= start && r.DeliverableActualCompletedDate <= end))
-                    .Select(r => new { r.DeliverableTargetDate, r.DeliverableActualCompletedDate }).ToListAsync();
+                GroupedTrends = role is "Admin" or "Manager";
                 var firstMonth = new DateOnly(start.Year, start.Month, 1);
-                CompletionTrend = Enumerable.Range(0, months).Select(i => {
-                    var m = firstMonth.AddMonths(i);
-                    var last = new DateOnly(m.Year, m.Month, DateTime.DaysInMonth(m.Year, m.Month));
-                    var lo = m < start ? start : m;
-                    var hi = last > end ? end : last;
-                    return new TrendRow(m.ToString("MMM yy"), dates.Count(d => d.DeliverableTargetDate >= lo && d.DeliverableTargetDate <= hi), dates.Count(d => d.DeliverableActualCompletedDate >= lo && d.DeliverableActualCompletedDate <= hi));
-                }).ToList();
+                List<TrendRow> BuildTrend(IEnumerable<(DateOnly? Planned, DateOnly? Actual)> source)
+                {
+                    var dates = source.ToList();
+                    return Enumerable.Range(0, months).Select(i => {
+                        var m = firstMonth.AddMonths(i);
+                        var last = new DateOnly(m.Year, m.Month, DateTime.DaysInMonth(m.Year, m.Month));
+                        var lo = m < start ? start : m;
+                        var hi = last > end ? end : last;
+                        return new TrendRow(m.ToString("MMM yy"), dates.Count(d => d.Planned >= lo && d.Planned <= hi), dates.Count(d => d.Actual >= lo && d.Actual <= hi));
+                    }).ToList();
+                }
+                if (!GroupedTrends)
+                {
+                    var dates = await filtered.Where(r =>
+                        (r.DeliverableTargetDate >= start && r.DeliverableTargetDate <= end) ||
+                        (r.DeliverableActualCompletedDate >= start && r.DeliverableActualCompletedDate <= end))
+                        .Select(r => new { r.DeliverableTargetDate, r.DeliverableActualCompletedDate }).ToListAsync();
+                    CompletionTrend = BuildTrend(dates.Select(d => (d.DeliverableTargetDate, d.DeliverableActualCompletedDate)));
+                }
+                else
+                {
+                    // Preserve existing authorized record scope and additionally enforce manager department boundaries.
+                    var scoped = filtered;
+                    if (role == "Manager")
+                        scoped = scoped.Where(r => actor.DepartmentId != null && r.Team != null && r.Team.DepartmentId == actor.DepartmentId);
+                    var records = await scoped.Select(r => new { r.Id, DepartmentId = r.Team == null ? null : r.Team.DepartmentId, r.DepartmentName, r.DeliverableTargetDate, r.DeliverableActualCompletedDate }).ToListAsync();
+                    var departments = await _db.Departments.AsNoTracking()
+                        .Where(d => role == "Admin" || d.Id == actor.DepartmentId)
+                        .OrderBy(d => d.Name).Select(d => new { d.Id, d.Name }).ToListAsync();
+                    foreach (var department in departments)
+                    {
+                        var rows = records.Where(r => r.DepartmentId == department.Id ||
+                            (role == "Admin" && r.DepartmentId == null && string.Equals(r.DepartmentName?.Trim(), department.Name.Trim(), StringComparison.OrdinalIgnoreCase)));
+                        DepartmentTrends.Add(new TrendGroup(department.Name, BuildTrend(rows.Select(r => (r.DeliverableTargetDate, r.DeliverableActualCompletedDate)))));
+                    }
+                    if (role == "Admin")
+                    {
+                        var legacy = records.Where(r => r.DepartmentId == null && !departments.Any(d => string.Equals(r.DepartmentName?.Trim(), d.Name.Trim(), StringComparison.OrdinalIgnoreCase)));
+                        foreach (var group in legacy.GroupBy(r => string.IsNullOrWhiteSpace(r.DepartmentName) ? "No department" : r.DepartmentName.Trim(), StringComparer.OrdinalIgnoreCase).OrderBy(g => g.Key))
+                            DepartmentTrends.Add(new TrendGroup(group.Key, BuildTrend(group.Select(r => (r.DeliverableTargetDate, r.DeliverableActualCompletedDate)))));
+                    }
+                }
             }
         }
         if (Section is "delays" or "management")
@@ -264,24 +367,11 @@ public class ReportsModel : PageModel
         void Add(params object?[] fields) => csv.AppendLine(string.Join(",", fields.Select(f => "\"" + (f?.ToString() ?? "").Replace("\"", "\"\"").Replace("\r", " ").Replace("\n", " ") + "\"")));
         if (Section == "timesheets")
         {
-            Add("Employee", "Type", "Description", "Start UTC", "Minutes", "Status");
-            var entries = _db.TimeEntries.AsNoTracking().AsQueryable();
-            if (role != "Admin")
-            {
-                if (role is "Manager" or "Team Lead")
-                {
-                    var access = new AccessService(_db);
-                    var teamIds = access.ManagedTeams(actor).Select(t => t.Id);
-                    var members = _db.TeamMemberships.Where(m => teamIds.Contains(m.TeamId)).Select(m => m.UserId);
-                    var leads = _db.Teams.Where(t => teamIds.Contains(t.Id)).Select(t => t.LeadUserId);
-                    entries = entries.Where(e => e.UserId == actor.Id || members.Contains(e.UserId) || leads.Contains(e.UserId));
-                }
-                else entries = entries.Where(e => e.UserId == actor.Id);
-            }
-            if (From.HasValue) { var start = From.Value.ToDateTime(TimeOnly.MinValue); entries = entries.Where(e => e.StartUtc >= start); }
-            if (To.HasValue) { var end = To.Value.AddDays(1).ToDateTime(TimeOnly.MinValue); entries = entries.Where(e => e.StartUtc < end); }
-            var rows = await entries.OrderByDescending(e => e.StartUtc).Take(10000).Select(e => new { e.User.FullName, e.Kind, e.Description, e.StartUtc, e.WorkMinutes, e.Status }).ToListAsync();
-            foreach (var r in rows) Add(r.FullName, r.Kind, r.Description, r.StartUtc, r.WorkMinutes, r.Status);
+            await LoadTimeAnalysis(actor, role);
+            if (TimeError != null) return BadRequest(TimeError);
+            Add("Department", "Month (IST)", "Activity", "Minutes");
+            foreach (var group in TimeGroups)
+                foreach (var row in group.Months) Add(group.Name, row.Month, row.Kind, row.Minutes);
         }
         else if (Section == "audit")
         {

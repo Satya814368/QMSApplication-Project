@@ -23,10 +23,13 @@
 @if (!string.IsNullOrEmpty(Model.Notice)){<div class="alert alert-info">@Model.Notice</div>}
 @{var mine = Model.Entries.Where(e => e.UserId == Model.MyId).ToList(); var total = Model.Entries.Where(e => e.EndUtc != null).Sum(e => e.WorkMinutes ?? 0); var meeting = Model.Entries.Where(e => e.Kind != "Task").Sum(e => e.WorkMinutes ?? 0);}
 <div class="ts-grid"><div class="ts-card"><div class="ts-muted">Visible employees</div><div class="ts-number">@Model.Employees.Count</div></div><div class="ts-card"><div class="ts-muted">Recorded task hours</div><div class="ts-number">@((total-meeting)/60)h @((total-meeting)%60)m</div></div><div class="ts-card"><div class="ts-muted">Meeting / session hours</div><div class="ts-number">@(meeting/60)h @(meeting%60)m</div></div><div class="ts-card"><div class="ts-muted">Pending approvals</div><div class="ts-number">@Model.Entries.Count(e=>e.Status=="Submitted")</div></div></div>
+@if (!Model.IsManager)
+{
 <div class="ts-card" style="margin-bottom:12px"><div class="ts-title">My task timer</div>
 @if (Model.Active != null){<p><strong>Running:</strong> @Model.Active.Target?.TargetNumber — started @QMSApplication.Pages.TimesheetsModel.Local(Model.Active.StartUtc).ToString("dd MMM yyyy hh:mm tt")</p><form method="post" asp-page-handler="Stop"><input type="hidden" name="entryId" value="@Model.Active.Id"/><button class="ts-btn warn">End task timer</button></form>}
 else {<form method="post" asp-page-handler="Start" class="ts-form"><div><label>Assigned target</label><select name="targetId" required><option value="">Select task</option>@foreach(var t in Model.Targets){<option value="@t.Id">@t.Task.Language · @t.TargetNumber</option>}</select></div><button class="ts-btn">Start task timer</button></form>}
 <p class="ts-muted" style="margin-top:8px">Time is recorded from server timestamps. Only working hours count; the lunch break is automatically excluded.</p></div>
+}
 @if(Model.IsManager){<div class="ts-card" style="margin-bottom:12px"><div class="ts-title">Admin / Manager · Add meeting or session</div><form method="post" asp-page-handler="Meeting" class="ts-form"><div><label>Employees</label><details id="ts-employee-picker" style="position:relative"><summary id="ts-employee-summary" style="cursor:pointer;border:1px solid #cbd5e1;border-radius:8px;padding:7px">Select employees</summary><div style="position:absolute;z-index:20;min-width:230px;max-height:280px;overflow:auto;background:var(--bs-body-bg,#fff);color:var(--bs-body-color,#172b45);border:1px solid #cbd5e1;border-radius:8px;padding:8px;box-shadow:0 4px 12px #0002">
 @foreach(var group in Model.Employees.GroupBy(u => u.DepartmentId)){
 <div style="border-bottom:1px solid #cbd5e1;padding:4px 0">
