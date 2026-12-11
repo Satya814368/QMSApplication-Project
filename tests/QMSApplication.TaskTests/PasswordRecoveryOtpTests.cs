@@ -17,6 +17,17 @@ public class PasswordRecoveryOtpTests
         Assert.True(c.IsConsumed);Assert.Equal("",c.CodeHash);Assert.True((await f.Db.PasswordResetRequests.SingleAsync()).IsClosed);Assert.NotNull(await f.Reset(id,f.Mail.Code));
         Assert.DoesNotContain(await f.Db.TeamAuditEvents.ToListAsync(),a=>a.DetailsJson.Contains(f.Mail.Code)||a.DetailsJson.Contains(Fixture.NewPassword));
     }
+    [Fact] public async Task ResetRequiresASeparateVerifiedGrantAndThatGrantExpires()
+    {
+        await using var f=await Fixture.Create();var id=await f.Start();var old=f.User.PasswordHash;
+        Assert.NotNull(await f.Service.ResetVerified(id,f.Owner,Fixture.NewPassword,Fixture.NewPassword));
+        Assert.False(await f.Service.IsVerified(id,f.Owner));
+        Assert.Null(await f.Service.Verify(id,f.Owner,f.Mail.Code));
+        Assert.True(await f.Service.IsVerified(id,f.Owner));Assert.Equal(old,f.User.PasswordHash);
+        Assert.False(await f.Service.IsVerified(id,PasswordRecoveryOtpService.NewOwner()));
+        f.Clock.Advance(TimeSpan.FromMinutes(5));Assert.NotNull(await f.Service.ResetVerified(id,f.Owner,Fixture.NewPassword,Fixture.NewPassword));
+        Assert.Equal(old,f.User.PasswordHash);
+    }
     [Fact] public async Task WrongOwnerExpiredAndReplacedCodesCannotResetPassword()
     {
         await using var f=await Fixture.Create();var id=await f.Start();var code=f.Mail.Code;

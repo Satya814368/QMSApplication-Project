@@ -42,6 +42,7 @@ public class RoleHttpTests
         var registrationMail = new TestRegistrationEmailSender();
         builder.Services.AddSingleton<IRegistrationEmailSender>(registrationMail);
         builder.Services.AddSingleton(TimeProvider.System);
+        builder.Services.AddSingleton(ContactRulesTests.TestRules());
         builder.Services.AddScoped<RegistrationOtpService>();
         builder.Services.AddScoped<AccessService>();
         builder.Services.AddScoped<AccountService>();

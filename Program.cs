@@ -6,6 +6,8 @@ using Microsoft.AspNetCore.Http.Features;
 var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddMemoryCache();
+builder.Services.AddScoped<QMSApplication.Security.AccountContactRules>();
+builder.Services.AddScoped<QMSApplication.Security.EmailUpdateService>();
 builder.Services.AddSingleton<QMSApplication.Security.DemoRegistrationStore>();
 builder.Services.AddScoped<QMSApplication.Security.DemoRegistrationService>();
 builder.Services.Configure<QMSApplication.Security.RegistrationEmailOptions>(builder.Configuration.GetSection("RegistrationEmail"));
@@ -32,7 +34,7 @@ builder.Services.AddRateLimiter(o => {
     o.RejectionStatusCode = 429;
     o.GlobalLimiter = System.Threading.RateLimiting.PartitionedRateLimiter.Create<HttpContext, string>(c => {
         var path = c.Request.Path.Value?.ToLowerInvariant() ?? "";
-        return new[] { "/login", "/register", "/verifyregistration", "/forgotpassword", "/verifypasswordotp", "/resetpassword", "/changepassword" }.Contains(path) && HttpMethods.IsPost(c.Request.Method)
+        return new[] { "/login", "/register", "/verifyregistration", "/forgotpassword", "/verifypasswordotp", "/resetpassword", "/changepassword", "/updateemail" }.Contains(path) && HttpMethods.IsPost(c.Request.Method)
             ? System.Threading.RateLimiting.RateLimitPartition.GetFixedWindowLimiter(c.Connection.RemoteIpAddress?.ToString() ?? "local", _ => new System.Threading.RateLimiting.FixedWindowRateLimiterOptions { PermitLimit = 20, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 })
             : System.Threading.RateLimiting.RateLimitPartition.GetNoLimiter("pages");
     });

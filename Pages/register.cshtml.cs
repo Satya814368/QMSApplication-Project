@@ -16,6 +16,7 @@ public class RegisterModel : PageModel
     public bool Verified { get; private set; }
     public bool IsDemo => _registration.IsDemo;
     public bool EmailConfigured => _registration.CanSend;
+    public string[] AllowedDomains => _registration.AllowedDomains;
     public void OnGet()
     {
         Response.Headers["Cache-Control"] = "no-store";

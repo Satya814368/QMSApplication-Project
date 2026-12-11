@@ -99,7 +99,7 @@ public class DemoRegistrationTests
         private Fixture(SqliteConnection c, QMSPortalDbContext db)
         {
             _connection = c; Db = db; var sender = Sender("Development").Sender;
-            Service = new(db, sender, Clock, new DemoRegistrationService(db, new DemoRegistrationStore(_cache), Clock));
+            Service = new(db, sender, Clock, new DemoRegistrationService(db, new DemoRegistrationStore(_cache), Clock), ContactRulesTests.TestRules());
         }
         public static async Task<Fixture> Create()
         {

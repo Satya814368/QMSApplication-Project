@@ -23,6 +23,8 @@ public interface IRegistrationEmailSender
     Task SendAsync(string recipient, string code, CancellationToken cancellationToken = default);
     Task SendPasswordResetAsync(string recipient, string code, CancellationToken cancellationToken = default)
         => throw new RegistrationEmailDeliveryException();
+    Task SendEmailUpdateAsync(string recipient, string code, CancellationToken cancellationToken = default)
+        => throw new RegistrationEmailDeliveryException();
 }
 public sealed class RegistrationEmailDeliveryException : Exception { }
 
@@ -55,7 +57,9 @@ public sealed class SmtpRegistrationEmailSender : IRegistrationEmailSender
         => SendCoreAsync(recipient, code, false, cancellationToken);
     public Task SendPasswordResetAsync(string recipient, string code, CancellationToken cancellationToken = default)
         => SendCoreAsync(recipient, code, true, cancellationToken);
-    private async Task SendCoreAsync(string recipient, string code, bool recovery, CancellationToken cancellationToken)
+    public Task SendEmailUpdateAsync(string recipient, string code, CancellationToken cancellationToken = default)
+        => SendCoreAsync(recipient, code, true, cancellationToken, true);
+    private async Task SendCoreAsync(string recipient, string code, bool recovery, CancellationToken cancellationToken, bool update = false)
     {
         if (recovery ? !CanSendPasswordReset : !IsConfigured) throw new RegistrationEmailDeliveryException();
         if (!recovery && IsDemo)
@@ -70,8 +74,8 @@ public sealed class SmtpRegistrationEmailSender : IRegistrationEmailSender
             using var message = new MailMessage();
             message.From = new MailAddress(o.FromAddress, o.FromName);
             message.To.Add(new MailAddress(recipient));
-            message.Subject = recovery ? "Your password reset verification code" : "Your registration verification code";
-            message.Body = recovery ? $"Your Project Management Tool password reset code is: {code}\n\nIt expires in 5 minutes. Do not share it. If you did not request a reset, ignore this email." : $"Your Project Management Tool registration code is: {code}\n\nIt expires in 5 minutes. Do not share it. If you did not request this registration, ignore this email.\n\nEmail verification is followed by Admin approval before you can sign in.";
+            message.Subject = update ? "Verify your new email address" : recovery ? "Your password reset verification code" : "Your registration verification code";
+            message.Body = update ? $"Your Project Management Tool email update code is: {code}\n\nIt expires in 5 minutes. Do not share it. If you did not request this change, ignore this email." : recovery ? $"Your Project Management Tool password reset code is: {code}\n\nIt expires in 5 minutes. Do not share it. If you did not request a reset, ignore this email." : $"Your Project Management Tool registration code is: {code}\n\nIt expires in 5 minutes. Do not share it. If you did not request this registration, ignore this email.\n\nEmail verification is followed by Admin approval before you can sign in.";
             using var client = new SmtpClient(o.Host, o.Port) { EnableSsl = true, UseDefaultCredentials = false, DeliveryMethod = SmtpDeliveryMethod.Network };
             if (!string.IsNullOrEmpty(o.Username)) client.Credentials = new NetworkCredential(o.Username, o.Password);
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);

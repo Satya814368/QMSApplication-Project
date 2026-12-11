@@ -25,8 +25,7 @@ public sealed class DemoRegistrationService(QMSPortalDbContext db, DemoRegistrat
     }
     private Pending? Find(Guid id, string owner)
         => store.Cache.TryGetValue<Pending>(Key(id), out var value) && value?.Owner == owner ? value : null;
-    private Task<bool> Duplicate(RegistrationChallenge c) => db.PortalUsers.AnyAsync(u =>
-        u.Username.ToLower() == c.Username.ToLower() || (u.Email != null && u.Email.ToLower() == c.Email) || u.MobileNumber == c.MobileNumber);
+    private Task<string?> Duplicate(RegistrationChallenge c) => AccountContactRules.DuplicateError(db, c.Username, c.Email, c.MobileNumber);
     private void Remove(Pending p)
     {
         store.Cache.Remove(Key(p.Details.Id));
@@ -39,7 +38,7 @@ public sealed class DemoRegistrationService(QMSPortalDbContext db, DemoRegistrat
         {
             var c = new RegistrationChallenge { Username = username, FullName = fullName, Email = email, MobileNumber = phone,
                 CreatedAtUtc = Now, ExpiresAtUtc = Now.AddMinutes(5), LastSentAtUtc = Now, SendCount = 1 };
-            if (await Duplicate(c)) return (null, "Those details are already registered. Sign in or contact Admin.");
+            if (await Duplicate(c) is { } duplicate) return (null, duplicate);
             if (store.Cache.TryGetValue<Guid>(OwnerKey(owner), out var oldId) && Find(oldId, owner) is { } previous)
             {
                 if (previous.Details.LastSentAtUtc > Now.AddSeconds(-60)) return (null, "Wait 60 seconds before starting again.");
@@ -95,7 +94,7 @@ public sealed class DemoRegistrationService(QMSPortalDbContext db, DemoRegistrat
             await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable);
             try
             {
-                if (await Duplicate(c)) { Remove(p); return "Those details are already registered. Sign in or contact Admin."; }
+                if (await Duplicate(c) is { } duplicate) { Remove(p); return duplicate; }
                 var user = new PortalUser { Username = c.Username, FullName = c.FullName, Email = c.Email, MobileNumber = c.MobileNumber,
                     PasswordHash = c.PasswordHash, Role = "User", IsActive = false, IsApproved = false };
                 db.PortalUsers.Add(user);

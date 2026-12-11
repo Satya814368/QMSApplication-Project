@@ -52,7 +52,7 @@ public sealed class AccessPageFilter : IAsyncPageFilter
         if (page == "notificationadmin" && role is not ("Admin" or "Manager" or "Team Lead")) denied = true;
         var handler = context.HandlerMethod?.Name ?? "";
         var isPersonalPreferences = page == "settings" && string.Equals(handler, "Preferences", StringComparison.OrdinalIgnoreCase);
-        if (role == "Guest" && !isPersonalPreferences && HttpMethods.IsPost(context.HttpContext.Request.Method) && !handler.Contains("Logout") && page != "changepassword" && !(page == "notifications" && (handler.Contains("Acknowledge") || handler.Contains("Read"))))
+        if (role == "Guest" && !isPersonalPreferences && HttpMethods.IsPost(context.HttpContext.Request.Method) && !handler.Contains("Logout") && page != "changepassword" && page != "updateemail" && !(page == "notifications" && (handler.Contains("Acknowledge") || handler.Contains("Read"))))
             denied = true;
         if (denied)
         {

@@ -16,8 +16,10 @@ public sealed class RegistrationOtpService
     private readonly IRegistrationEmailSender _email;
     private readonly TimeProvider _clock;
     private readonly DemoRegistrationService? _demo;
-    public RegistrationOtpService(QMSPortalDbContext db, IRegistrationEmailSender email, TimeProvider clock, DemoRegistrationService? demo = null)
-    { _db = db; _email = email; _clock = clock; _demo = demo; }
+    private readonly AccountContactRules _contactRules;
+    public string[] AllowedDomains => _contactRules.Domains;
+    public RegistrationOtpService(QMSPortalDbContext db, IRegistrationEmailSender email, TimeProvider clock, DemoRegistrationService? demo = null, AccountContactRules? contactRules = null)
+    { _db = db; _email = email; _clock = clock; _demo = demo; _contactRules = contactRules ?? new AccountContactRules(new ConfigurationBuilder().Build()); }
     public bool CanSend => _email.IsConfigured;
     public bool IsDemo => _email.IsDemo;
     public string? DemoCode => IsDemo ? DemoRegistrationService.Code : null;
@@ -29,7 +31,7 @@ public sealed class RegistrationOtpService
     private bool SameMode(RegistrationChallenge c) => c.CodeHash.StartsWith("!", StringComparison.Ordinal) == IsDemo;
     private static bool Equal(string a, string b) => CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(a), Encoding.UTF8.GetBytes(b));
     private static bool Owns(RegistrationChallenge c, string owner) => owner.Length >= 40 && Equal(c.OwnerHash, Digest(owner));
-    private async Task<bool> Duplicate(RegistrationChallenge c) => await _db.PortalUsers.AnyAsync(u => u.Username.ToLower() == c.Username.ToLower() || (u.Email != null && u.Email.ToLower() == c.Email) || u.MobileNumber == c.MobileNumber);
+    private Task<string?> Duplicate(RegistrationChallenge c) => AccountContactRules.DuplicateError(_db, c.Username, c.Email, c.MobileNumber);
     private async Task<bool> EmailLimit(string email)
     {
         var since = Now.AddHours(-1);
@@ -39,6 +41,8 @@ public sealed class RegistrationOtpService
     {
         if (!CanSend) return (null, "Registration email is not configured. Contact Admin to configure OTP delivery; no account has been created.");
         username = username.Trim(); fullName = fullName.Trim(); email = email.Trim().ToLowerInvariant(); phone = phone.Trim();
+        if (_contactRules.EmailError(email) is { } emailError) return (null, emailError);
+        if (AccountContactRules.NormalizePhone(phone) == null) return (null, "Enter a valid phone number (7–15 digits).");
         if (!Regex.IsMatch(username, @"\A[A-Za-z0-9_.-]{3,100}\z") || fullName.Length is < 1 or > 200 ||
             email.Length > 200 || !new System.ComponentModel.DataAnnotations.EmailAddressAttribute().IsValid(email) ||
             phone.Length is < 1 or > 20 || password.Length is < 12 or > 128 || owner.Length is < 40 or > 100)
@@ -49,7 +53,7 @@ public sealed class RegistrationOtpService
         {
             var challenge = new RegistrationChallenge { Username = username, FullName = fullName, Email = email, MobileNumber = phone,
                 OwnerHash = Digest(owner), CreatedAtUtc = Now, ExpiresAtUtc = Now.AddMinutes(5) };
-            if (await Duplicate(challenge)) return (null, "Those details are already registered. Sign in or contact Admin.");
+            if (await Duplicate(challenge) is { } duplicate) return (null, duplicate);
             if (await EmailLimit(email)) return (null, "Too many verification emails for this address. Wait an hour before trying again.");
             var recent = Now.AddSeconds(-60); var ownerHash = Digest(owner);
             if (await _db.RegistrationChallenges.AnyAsync(c => c.OwnerHash == ownerHash && c.LastSentAtUtc > recent))
@@ -130,7 +134,8 @@ public sealed class RegistrationOtpService
                 await _db.SaveChangesAsync(); await tx.CommitAsync();
                 return c.IsConsumed ? "Too many incorrect codes. Start registration again." : $"Incorrect code. {5 - c.AttemptCount} attempt(s) remaining.";
             }
-            if (await Duplicate(c)) return "Those details are already registered. Sign in or contact Admin.";
+            if (_contactRules.EmailError(c.Email) is { } emailError) return emailError;
+            if (await Duplicate(c) is { } duplicate) return duplicate;
             var user = new PortalUser { Username = c.Username, FullName = c.FullName, Email = c.Email, MobileNumber = c.MobileNumber,
                 PasswordHash = c.PasswordHash, Role = "User", IsApproved = false, IsActive = false };
             _db.PortalUsers.Add(user);

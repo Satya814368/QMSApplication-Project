@@ -18,7 +18,11 @@ public class ForgotPasswordModel(PasswordRecoveryOtpService otp, ILogger<ForgotP
         if (!ModelState.IsValid) return Page();
         try
         {
-            var owner = PasswordRecoveryOtpService.NewOwner();var id = await otp.Start(Email, owner);
+            HttpContext.Session.Remove(PasswordRecoveryOtpService.SessionOwner);
+            HttpContext.Session.Remove(PasswordRecoveryOtpService.SessionChallenge);
+            var owner = PasswordRecoveryOtpService.NewOwner(); var result = await otp.StartDetailed(Email, owner);
+            if (result.Error != null) { Error = result.Error; return Page(); }
+            var id = result.Id!.Value;
             HttpContext.Session.SetString(PasswordRecoveryOtpService.SessionOwner,owner);
             HttpContext.Session.SetString(PasswordRecoveryOtpService.SessionChallenge,id.ToString());
             return RedirectToPage("/VerifyPasswordOtp");

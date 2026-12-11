@@ -233,7 +233,7 @@ public class RoleAccessTests
     {
         await using var f = await Fixture.Create();
         var delivery = new TestRegistrationEmailSender();
-        var otp = new RegistrationOtpService(f.Db, delivery, TimeProvider.System);
+        var otp = new RegistrationOtpService(f.Db, delivery, TimeProvider.System, contactRules: ContactRulesTests.TestRules());
         var page = f.Page(new RegisterModel(otp) { FirstName = "New", LastName = "Person", Username = "newperson", Email = "new@example.test", MobileNumber = "123456789", Password = "NewPassword12345!" }, null);
         Assert.Equal("/VerifyRegistration", Assert.IsType<RedirectToPageResult>(await page.OnPostAsync()).PageName);
         Assert.False(await f.Db.PortalUsers.AnyAsync(x => x.Username == "newperson"));

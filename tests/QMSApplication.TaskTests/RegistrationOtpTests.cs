@@ -102,6 +102,19 @@ public class RegistrationOtpTests
         await using var f = await Fixture.Create(); Assert.Null((await f.Service.Start("bad user", "Name", "bademail", "123", "short", f.Owner)).Id);
         Assert.Empty(f.Email.Messages); Assert.Empty(await f.Db.PortalUsers.ToListAsync());
     }
+    [Fact] public async Task RejectsNonCompanyAndDuplicateIdentityFieldsBeforeSendingOtp()
+    {
+        await using var f = await Fixture.Create();
+        f.Db.PortalUsers.Add(new PortalUser { Username = "Existing", Email = "existing@example.test", MobileNumber = "+91 98765 43210", FullName = "Existing Person" });
+        await f.Db.SaveChangesAsync();
+        Task<(Guid? Id, string? Error)> Start(string username, string email, string phone) => f.Service.Start(username, "Person Name", email, phone, "StrongPassword123!", f.Owner);
+        Assert.Contains("approved company", (await Start("newperson", "new@gmail.com", "123456789")).Error);
+        Assert.Contains("approved company", (await Start("newperson", "new@example.test.evil.com", "123456789")).Error);
+        Assert.Equal("Username is already registered.", (await Start("EXISTING", "new@example.test", "123456789")).Error);
+        Assert.Equal("Email address is already registered.", (await Start("newperson", "EXISTING@example.test", "123456789")).Error);
+        Assert.Equal("Phone number is already registered.", (await Start("newperson", "new@example.test", "9876543210")).Error);
+        Assert.Empty(f.Email.Messages);
+    }
     [Fact] public async Task CorrectCodeWorksOnTheFifthAttemptAndFurtherRequestsCannotConsumeItAgain()
     {
         await using var f = await Fixture.Create(); var pending = await f.Start();
@@ -123,7 +136,7 @@ public class RegistrationOtpTests
         public TestRegistrationEmailSender Email { get; } = new();
         public TestClock Clock { get; } = new();
         public string Owner { get; } = RegistrationOtpService.NewOwner();
-        public RegistrationOtpService Service => new(Db, Email, Clock);
+        public RegistrationOtpService Service => new(Db, Email, Clock, contactRules: ContactRulesTests.TestRules());
         private Fixture(SqliteConnection c, QMSPortalDbContext db) { _connection = c; Db = db; }
         public static async Task<Fixture> Create()
         {

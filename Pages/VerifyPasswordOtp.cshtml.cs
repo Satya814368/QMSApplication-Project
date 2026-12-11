@@ -1,4 +1,3 @@
-using System.ComponentModel.DataAnnotations;
 using System.Data.Common;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
@@ -7,41 +6,62 @@ using QMSApplication.Security;
 namespace QMSApplication.Pages;
 public class VerifyPasswordOtpModel(PasswordRecoveryOtpService otp, ILogger<VerifyPasswordOtpModel> logger) : PageModel
 {
-    [BindProperty, Required, RegularExpression(@"^[0-9]{6}$")] public string Code { get; set; } = "";
-    [BindProperty, Required, StringLength(128, MinimumLength = 12)] public string Password { get; set; } = "";
-    [BindProperty, Required, Compare(nameof(Password), ErrorMessage = "Passwords do not match.")] public string ConfirmPassword { get; set; } = "";
-    public bool Done { get; set; }
-    private void NoCache() { Response.Headers["Cache-Control"] = "no-store";Response.Headers["Referrer-Policy"] = "no-referrer"; }
-    private bool HasRequest() => Guid.TryParse(HttpContext.Session.GetString(PasswordRecoveryOtpService.SessionChallenge),out _) && !string.IsNullOrEmpty(HttpContext.Session.GetString(PasswordRecoveryOtpService.SessionOwner));
-    public IActionResult OnGet() { NoCache();return HasRequest() ? Page() : RedirectToPage("/forgotpassword"); }
-    public async Task<IActionResult> OnPostAsync()
+    [BindProperty] public string? Code { get; set; }
+    [BindProperty] public string? Password { get; set; }
+    [BindProperty] public string? ConfirmPassword { get; set; }
+    public bool Verified { get; private set; }
+    public bool Denied { get; private set; }
+    public bool Done { get; private set; }
+    private void NoCache() { Response.Headers["Cache-Control"] = "no-store"; Response.Headers["Referrer-Policy"] = "no-referrer"; }
+    private bool HasRequest(out Guid id, out string owner)
     {
-        NoCache();
-        if (!HasRequest()) return RedirectToPage("/forgotpassword");
+        owner = HttpContext.Session.GetString(PasswordRecoveryOtpService.SessionOwner) ?? "";
+        return Guid.TryParse(HttpContext.Session.GetString(PasswordRecoveryOtpService.SessionChallenge), out id) && owner.Length >= 40;
+    }
+    public async Task<IActionResult> OnGetAsync()
+    {
+        NoCache(); if (!HasRequest(out var id, out var owner)) return RedirectToPage("/forgotpassword");
+        Verified = await otp.IsVerified(id, owner); return Page();
+    }
+    public async Task<IActionResult> OnPostVerifyAsync()
+    {
+        NoCache(); if (!HasRequest(out var id, out var owner)) return RedirectToPage("/forgotpassword");
         try
         {
-            if (!ModelState.IsValid) return Page();
-            var owner = HttpContext.Session.GetString(PasswordRecoveryOtpService.SessionOwner)!;
-            var id = Guid.Parse(HttpContext.Session.GetString(PasswordRecoveryOtpService.SessionChallenge)!);
-            var error = await otp.Reset(id,owner,Code,Password,ConfirmPassword);
-            if (error != null) { ModelState.AddModelError("",error);return Page(); }
-            HttpContext.Session.Clear();Done = true;return Page();
+            if (await otp.IsVerified(id, owner)) return RedirectToPage();
+            var error = await otp.Verify(id, owner, Code ?? "");
+            if (error != null) { Denied = true; ModelState.AddModelError("", error); return Page(); }
+            return RedirectToPage();
         }
-        catch (Exception ex) when (ex is DbException or DbUpdateException)
+        catch (Exception ex) when (ex is DbException or DbUpdateException) { Failure(ex); Denied = true; return Page(); }
+        finally { ClearSecrets(); }
+    }
+    public async Task<IActionResult> OnPostResetAsync()
+    {
+        NoCache(); if (!HasRequest(out var id, out var owner)) return RedirectToPage("/forgotpassword");
+        try
         {
-            logger.LogWarning("Password recovery database operation failed ({FailureType}).",ex.GetType().Name);
-            ModelState.AddModelError("","Password recovery is temporarily unavailable. Contact the administrator.");return Page();
+            Verified = await otp.IsVerified(id, owner);
+            if (!Verified) { Denied = true; ModelState.AddModelError("", "Verify your OTP before setting a new password."); return Page(); }
+            if (Password == null || Password.Length is < 12 or > 128 || Password != ConfirmPassword)
+            { ModelState.AddModelError("", "Passwords must match and contain 12 to 128 characters."); return Page(); }
+            var error = await otp.ResetVerified(id, owner, Password, ConfirmPassword!);
+            if (error != null) { ModelState.AddModelError("", error); Verified = await otp.IsVerified(id, owner); Denied = !Verified; return Page(); }
+            HttpContext.Session.Clear(); Done = true; Verified = false; return Page();
         }
-        finally
-        {
-            // Never render submitted OTP or password values back into the HTML.
-            Password = "";ConfirmPassword = "";Code = "";
-            foreach (var key in new[] { nameof(Password), nameof(ConfirmPassword), nameof(Code) })
-            {
-                var errors = ModelState[key]?.Errors.Select(e => e.ErrorMessage).ToArray() ?? Array.Empty<string>();
-                ModelState.Remove(key);
-                foreach (var error in errors) ModelState.AddModelError("",error);
-            }
-        }
+        catch (Exception ex) when (ex is DbException or DbUpdateException) { Failure(ex); return Page(); }
+        finally { ClearSecrets(); }
+    }
+    // Old combined posts must not bypass the separate verification step.
+    public IActionResult OnPost() => RedirectToPage();
+    private void ClearSecrets()
+    {
+        Password = ConfirmPassword = Code = null;
+        foreach (var key in new[] { nameof(Password), nameof(ConfirmPassword), nameof(Code) }) ModelState.Remove(key);
+    }
+    private void Failure(Exception ex)
+    {
+        logger.LogWarning("Password recovery database operation failed ({FailureType}).", ex.GetType().Name);
+        ModelState.AddModelError("", "Password recovery is temporarily unavailable. Contact the administrator.");
     }
 }

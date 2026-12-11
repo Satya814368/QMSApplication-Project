@@ -20,12 +20,13 @@ public sealed class PasswordRecoveryOtpService(QMSPortalDbContext db, IRegistrat
     private static string CodeHash(string owner, Guid id, string code) => Hash(owner + ":" + id + ":" + code);
     private static bool Equal(string a, string b) => CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(a), Encoding.UTF8.GetBytes(b));
 
-    public async Task<Guid> Start(string email, string owner)
+    public async Task<Guid> Start(string email, string owner) => (await StartDetailed(email, owner)).Id ?? Guid.NewGuid();
+
+    public async Task<(Guid? Id, string? Error)> StartDetailed(string email, string owner)
     {
         if (!Ready) throw new InvalidOperationException("Password recovery email is not configured.");
-        // Return the same browser flow for unknown, disabled and throttled accounts.
-        var placeholder = Guid.NewGuid();
-        if (string.IsNullOrWhiteSpace(email) || email.Length > 200 || owner.Length < 40) return placeholder;
+
+        if (string.IsNullOrWhiteSpace(email) || email.Length > 200 || owner.Length < 40) return (null, "Password recovery is temporarily unavailable. Try again later.");
         var normalized = email.Trim().ToLowerInvariant();
         PasswordRecoveryChallenge challenge;
         string address, code;
@@ -34,12 +35,13 @@ public sealed class PasswordRecoveryOtpService(QMSPortalDbContext db, IRegistrat
             try
             {
                 // Ambiguous legacy email addresses must never choose an arbitrary account.
-                var matches = await db.PortalUsers.Where(x => x.Email != null && x.Email.ToLower() == normalized).Take(2).ToListAsync();
-                if (matches.Count != 1 || !matches[0].IsActive || !matches[0].IsApproved) return placeholder;
+                var matches = await db.PortalUsers.Where(x => x.Email != null && x.Email.Trim().ToLower() == normalized).Take(2).ToListAsync();
+                if (matches.Count == 0) return (null, "No user found");
+                if (matches.Count != 1 || !matches[0].IsActive || !matches[0].IsApproved) return (null, "This account is not eligible for password recovery. Contact Admin.");
                 var user = matches[0]; var now = Now;
                 var sent = db.PasswordRecoveryChallenges.Where(x => x.UserId == user.Id);
                 if (await sent.CountAsync(x => x.CreatedAtUtc >= now.AddHours(-1)) >= 3 ||
-                    await sent.AnyAsync(x => x.LastSentAtUtc > now.AddSeconds(-60))) return placeholder;
+                    await sent.AnyAsync(x => x.LastSentAtUtc > now.AddSeconds(-60))) return (null, "Please wait before requesting another OTP. Maximum 3 codes per hour.");
                 foreach (var previous in await sent.Where(x => !x.IsConsumed).ToListAsync())
                 { previous.IsConsumed = true; previous.CodeHash = ""; previous.Version = Guid.NewGuid(); }
                 code = RandomNumberGenerator.GetInt32(0, 1_000_000).ToString("D6", CultureInfo.InvariantCulture);
@@ -49,37 +51,66 @@ public sealed class PasswordRecoveryOtpService(QMSPortalDbContext db, IRegistrat
                 db.PasswordRecoveryChallenges.Add(challenge);
                 await db.SaveChangesAsync(); await tx.CommitAsync();
             }
-            catch (DbUpdateException) { db.ChangeTracker.Clear(); return placeholder; }
+            catch (DbUpdateException) { db.ChangeTracker.Clear(); return (null, "Password recovery is temporarily unavailable. Try again later."); }
         }
         try { await sender.SendPasswordResetAsync(address, code); }
         catch (RegistrationEmailDeliveryException)
         {
-            // Do not leak account existence or leave a usable undelivered code.
+            // Never leave a usable undelivered code.
             challenge.IsConsumed = true; challenge.CodeHash = ""; challenge.Version = Guid.NewGuid();
             try { await db.SaveChangesAsync(); } catch (DbUpdateException) { db.ChangeTracker.Clear(); }
+            return (null, "The OTP could not be sent. Try again later or contact Admin.");
         }
-        return challenge.Id;
+        return (challenge.Id, null);
     }
 
-    public async Task<string?> Reset(Guid id, string owner, string code, string password, string confirmation)
+    // A verified marker is stored in the existing challenge row; the original code hash is destroyed.
+    private const string VerifiedMarker = "VERIFIED";
+    private bool Valid(PasswordRecoveryChallenge? c, string owner) => c != null && owner.Length >= 40 &&
+        !c.IsConsumed && c.ExpiresAtUtc > Now && Equal(c.OwnerHash, Hash(owner));
+    private Task<PortalUser?> Eligible(PasswordRecoveryChallenge c) => db.PortalUsers.SingleOrDefaultAsync(x =>
+        x.Id == c.UserId && x.IsActive && x.IsApproved && x.SecurityStamp == c.AccountSecurityStamp);
+    public async Task<bool> IsVerified(Guid id, string owner)
     {
-        if (!Ready) return "Email password recovery is unavailable. Contact the administrator.";
-        if (password != confirmation || password.Length is < 12 or > 128)
-            return "Passwords must match and contain 12 to 128 characters.";
-        if (owner.Length < 40 || code.Length != 6 || !code.All(c => c is >= '0' and <= '9')) return InvalidCode;
+        var c = await db.PasswordRecoveryChallenges.AsNoTracking().SingleOrDefaultAsync(x => x.Id == id);
+        return Valid(c, owner) && c!.CodeHash == VerifiedMarker && await Eligible(c) != null;
+    }
+    public async Task<string?> Verify(Guid id, string owner, string code)
+    {
+        if (!Ready || owner.Length < 40) return InvalidCode;
         await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable);
         try
         {
-            var c = await db.PasswordRecoveryChallenges.SingleOrDefaultAsync(x => x.Id == id);var now = Now;
-            if (c == null || c.IsConsumed || c.ExpiresAtUtc <= now || c.AttemptCount >= 5 || !Equal(c.OwnerHash, Hash(owner))) return InvalidCode;
-            c.AttemptCount++;c.Version = Guid.NewGuid();
-            if (!Equal(c.CodeHash, CodeHash(owner, id, code)))
+            var c = await db.PasswordRecoveryChallenges.SingleOrDefaultAsync(x => x.Id == id);
+            if (!Valid(c, owner) || c!.CodeHash == VerifiedMarker || c.AttemptCount >= 5 || await Eligible(c) == null) return InvalidCode;
+            c.AttemptCount++; c.Version = Guid.NewGuid();
+            if (code.Length != 6 || !code.All(ch => ch is >= '0' and <= '9') || !Equal(c.CodeHash, CodeHash(owner, id, code)))
             {
                 if (c.AttemptCount >= 5) { c.IsConsumed = true; c.CodeHash = ""; }
-                await db.SaveChangesAsync();await tx.CommitAsync();return InvalidCode;
+                await db.SaveChangesAsync(); await tx.CommitAsync(); return InvalidCode;
             }
-            var user = await db.PortalUsers.SingleOrDefaultAsync(x => x.Id == c.UserId && x.IsActive && x.IsApproved);
-            if (user == null || user.SecurityStamp != c.AccountSecurityStamp) return InvalidCode;
+            c.CodeHash = VerifiedMarker; c.ExpiresAtUtc = Now.AddMinutes(5);
+            await db.SaveChangesAsync(); await tx.CommitAsync(); return null;
+        }
+        catch (DbUpdateException) { db.ChangeTracker.Clear(); return InvalidCode; }
+    }
+    // Compatibility for the existing signed-in Change Password flow.
+    public async Task<string?> Reset(Guid id, string owner, string code, string password, string confirmation)
+    {
+        if (password != confirmation || password.Length is < 12 or > 128) return "Passwords must match and contain 12 to 128 characters.";
+        var error = await Verify(id, owner, code);
+        return error ?? await ResetVerified(id, owner, password, confirmation);
+    }
+    public async Task<string?> ResetVerified(Guid id, string owner, string password, string confirmation)
+    {
+        if (password != confirmation || password.Length is < 12 or > 128) return "Passwords must match and contain 12 to 128 characters.";
+        await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable);
+        try
+        {
+            var c = await db.PasswordRecoveryChallenges.SingleOrDefaultAsync(x => x.Id == id); var now = Now;
+            if (!Valid(c, owner) || c!.CodeHash != VerifiedMarker) return InvalidCode;
+            var user = await Eligible(c);
+            if (user == null) return InvalidCode;
             user.PasswordHash = new PasswordHasher<PortalUser>().HashPassword(user, password);
             user.SecurityStamp = Guid.NewGuid();user.Version = Guid.NewGuid();
             foreach (var pending in await db.PasswordRecoveryChallenges.Where(x => x.UserId == user.Id && !x.IsConsumed).ToListAsync())
