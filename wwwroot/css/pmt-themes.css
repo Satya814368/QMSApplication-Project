@@ -239,7 +239,7 @@ html[data-theme-effective="dark"] .ts-scroll {
 }
 
 
-/* Nov 24: M&D records, dashboard, login and reports */
+/* Nov 24: M&D records, dashboard and login */
 html[data-theme-effective="dark"] .md-page .md-title {background:#203d63!important;color:#f1f5f9!important;}
 html[data-theme-effective="dark"] .md-page .search-filter-box,
 html[data-theme-effective="dark"] .md-page .md-table-container,
@@ -273,35 +273,6 @@ html[data-theme-effective="dark"] .login-box .message,
 html[data-theme-effective="dark"] .login-box .validation-summary-errors {background:#48242e!important;color:#fecaca!important;border-color:#9f5361!important;}
 html[data-theme-effective="dark"] .login-box .validation-message,
 html[data-theme-effective="dark"] .login-box .field-validation-error {color:#fca5a5!important;}
-html[data-theme-effective="dark"] .pmt-reports .metric,
-html[data-theme-effective="dark"] .pmt-reports .report-panel {background:#1b283b!important;color:#e8eef9!important;border-color:#33445c!important;}
-html[data-theme-effective="dark"] .pmt-reports .metric strong {color:#93c5fd!important;}
-html[data-theme-effective="dark"] .pmt-reports .muted,
-html[data-theme-effective="dark"] .pmt-reports .empty {color:#a9bad1!important;}
-html[data-theme-effective="dark"] .pmt-reports .report-tabs a {background:#162337!important;color:#cbd5e1!important;border-color:#40516a!important;}
-html[data-theme-effective="dark"] .pmt-reports .report-tabs a.active {background:#2454a4!important;color:white!important;border-color:#6096ed!important;}
-html[data-theme-effective="dark"] .pmt-reports .bar {background:#40516a!important;}
-html[data-theme-effective="dark"] .pmt-reports .pmt-chart {border-color:#40516a!important;}
-html[data-theme-effective="dark"] .pmt-reports .table {--bs-table-bg:#1b283b;--bs-table-color:#e8eef9;--bs-table-striped-bg:#24344a;--bs-table-striped-color:#e8eef9;--bs-table-border-color:#40516a;}
-html[data-theme-effective="dark"] .pmt-reports .table th {background:#24344a!important;color:#e8eef9!important;}
-html[data-theme-effective="dark"] .pmt-reports .table td {color:#e8eef9!important;border-color:#40516a!important;}
-html[data-theme-effective="dark"] .pmt-reports .btn-outline-primary {color:#93c5fd!important;border-color:#6096ed!important;}
-html[data-theme-effective="dark"] .pmt-reports .btn-outline-primary:hover {background:#29466b!important;color:white!important;}
-html[data-theme-effective="dark"] .pmt-reports .text-danger {color:#fca5a5!important;}
-/* Keep printed reports readable without changing screen appearance. */
-@media print {
- html[data-theme-effective="dark"] body.qms-page-reports,
- html[data-theme-effective="dark"] .qms-page-reports .qms-content,
- html[data-theme-effective="dark"] .pmt-reports,
- html[data-theme-effective="dark"] .pmt-reports .report-panel,
- html[data-theme-effective="dark"] .pmt-reports .metric,
- html[data-theme-effective="dark"] .pmt-reports .table th,
- html[data-theme-effective="dark"] .pmt-reports .table td {background:white!important;color:#172033!important;border-color:#cbd5e1!important;box-shadow:none!important;}
- html[data-theme-effective="dark"] .pmt-reports .metric strong,
- html[data-theme-effective="dark"] .pmt-reports .muted,
- html[data-theme-effective="dark"] .pmt-reports .empty {color:#334155!important;}
-}
-
 /* Welcome and shared navigation - dark theme only */
 html[data-theme-effective="dark"] .welcome-page {background:transparent!important;}
 html[data-theme-effective="dark"] .welcome-box {background:#1b283b!important;color:#e8eef9!important;border:1px solid #33445c!important;}

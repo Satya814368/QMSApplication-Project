@@ -52,7 +52,6 @@ public class MyTeamModel : PageModel
         {
             _teamsWithWork = (await _db.MDRecords.AsNoTracking()
                 .Where(r => r.TeamId.HasValue && deletable.Contains(r.TeamId.Value)).Select(r => r.TeamId!.Value)
-                .Union(_db.RiskIssues.AsNoTracking().Where(r => deletable.Contains(r.TeamId)).Select(r => r.TeamId))
                 .ToListAsync()).ToHashSet();
         }
         TeamNames = await _db.Teams.AsNoTracking().ToDictionaryAsync(x => x.Id, x => x.Name);

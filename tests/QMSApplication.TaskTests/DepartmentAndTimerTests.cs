@@ -144,10 +144,8 @@ public class DepartmentAndTimerTests
         Assert.Equal(2, await db.TeamAuditEvents.CountAsync(e => e.Action == "Team deleted"));
     }
 
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task TeamDeletionKeepsTeamsWithDeliverablesOrRisks(bool hasDeliverable)
+    [Fact]
+    public async Task TeamDeletionKeepsTeamsWithDeliverables()
     {
         await using var fixture = await Fixture.Open();
         var db = fixture.Db;
@@ -155,13 +153,12 @@ public class DepartmentAndTimerTests
         var team = new Team { Name = "Historical", NormalizedName = "HISTORICAL" };
         db.AddRange(admin, team);
         await db.SaveChangesAsync();
-        if (hasDeliverable) db.MDRecords.Add(new MDEntity { RecordID = "HIST-1", TeamId = team.Id });
-        else db.RiskIssues.Add(new RiskIssue { TeamId = team.Id, Title = "Keep history", OwnerId = admin.Id, CreatedById = admin.Id });
+        db.MDRecords.Add(new MDEntity { RecordID = "HIST-1", TeamId = team.Id });
         await db.SaveChangesAsync();
 
         Assert.NotNull(await new TeamSetupService(db).DeleteTeam(admin.Username, team.Id, team.Version, team.Name, "Cleanup"));
         Assert.Single(await db.Teams.ToListAsync());
-        Assert.Equal(1, await db.MDRecords.CountAsync() + await db.RiskIssues.CountAsync());
+        Assert.Equal(1, await db.MDRecords.CountAsync());
         Assert.Empty(await db.TeamAuditEvents.ToListAsync());
     }
 

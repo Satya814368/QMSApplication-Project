@@ -117,14 +117,27 @@
 </style>
 
 <div class="dashboard-content">
-    <h1>Welcome to the Dashboard</h1>
-    <p>Select an option from the menu.</p>
+    <div class="pmt-dashboard-intro">
+        <div>
+            <span class="pmt-dashboard-kicker">Workspace overview</span>
+            <h1>Dashboard</h1>
+            <p>Track deliverable progress and completed UGs across your permitted workspace.</p>
+        </div>
+    </div>
+    <dl class="pmt-dashboard-metrics" aria-label="Deliverable status counts">
+        <div class="pmt-dashboard-metric pending"><dt>Not started</dt><dd>@(Model.PendingCount - Model.DeferredCount)</dd></div>
+        <div class="pmt-dashboard-metric progressing"><dt>In progress</dt><dd>@Model.InProgressCount</dd></div>
+        <div class="pmt-dashboard-metric completed"><dt>Completed</dt><dd>@Model.CompletedCount</dd></div>
+        <div class="pmt-dashboard-metric deferred"><dt>Deferred</dt><dd>@Model.DeferredCount</dd></div>
+        <div class="pmt-dashboard-metric cancelled"><dt>Cancelled</dt><dd>@Model.CancelledCount</dd></div>
+    </dl>
 
     <div class="dashboard-charts">
 
         <!-- WORK COMPLETION PIE CHART -->
         <section class="chart-section">
-            <h2>Work Completion Status</h2>
+            <h2>Work completion status</h2>
+            <p class="chart-description">Deliverables by current status</p>
 
             <div class="chart-container">
                 <canvas id="completionPieChart"></canvas>
@@ -133,7 +146,8 @@
 
         <!-- COMPLETED UG BAR CHART -->
         <section class="chart-section">
-            <h2>Completed UGs by Milestone</h2>
+            <h2>Completed UGs by milestone</h2>
+            <p class="chart-description">Use the filters to narrow completed UGs.</p>
 
             <form method="get" asp-page="/Dashboard">
                 <div class="filter-row">
@@ -193,7 +207,8 @@
     Chart.defaults.borderColor = dashboardGrid;
 
     // Work Completion Status
-    const pendingCount = @Model.PendingCount;
+    // PendingCount includes deferred records; show mutually exclusive categories.
+    const pendingCount = @(Model.PendingCount - Model.DeferredCount);
     const inProgressCount = @Model.InProgressCount;
     const completedCount = @Model.CompletedCount;
     const deferredCount = @Model.DeferredCount;
@@ -209,10 +224,10 @@
     }
 
     const completionChart = new Chart(document.getElementById("completionPieChart"), {
-        type: "pie",
+        type: "doughnut",
         data: {
             labels: [
-                "Pending", "In Progress", "Completed",
+                "Not started", "In progress", "Completed",
                 "Deferred", "Cancelled"
             ],
             datasets: [{
@@ -220,7 +235,7 @@
                     pendingCount, inProgressCount, completedCount,
                     deferredCount, cancelledCount
                 ],
-                backgroundColor: ["#64748b", "#3b82f6", "#22c55e", "#f59e0b", "#ef4444"],
+                backgroundColor: ["#94a3b8", "#3978cf", "#229764", "#d4982e", "#cf565d"],
                 borderColor: dashboardDark ? "#1b283b" : "#ffffff",
                 borderWidth: 2
             }]
@@ -228,6 +243,7 @@
         options: {
             responsive: true,
             maintainAspectRatio: false,
+            cutout: "65%",
             plugins: {
                 legend: {
                     position: "bottom"
@@ -258,8 +274,9 @@
             datasets: [{
                 label: "Completed UGs",
                 data: milestoneCounts,
-                backgroundColor: "rgba(54, 162, 235, 0.55)",
-                borderColor: "rgb(54, 162, 235)",
+                backgroundColor: "#3978cf",
+                borderRadius: 5,
+                borderColor: "#3978cf",
                 borderWidth: 1
             }]
         },

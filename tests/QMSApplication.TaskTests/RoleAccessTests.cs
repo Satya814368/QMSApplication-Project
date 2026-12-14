@@ -88,16 +88,13 @@ public class RoleAccessTests
     }
 
     [Fact]
-    public async Task SearchDashboardReportsAndMyTasksAgreeOnAssignedScope()
+    public async Task SearchDashboardAndMyTasksAgreeOnAssignedScope()
     {
         await using var f = await Fixture.Create();
         var actor = f.User("member");
         var search = f.Page(new GlobalSearchModel(f.Db) { Query = "Release" }, actor);
         await search.OnGetAsync();
         Assert.Equal(2, search.Results.Count);
-        var report = f.Page(new ReportsModel(f.Db), actor);
-        await report.OnGetAsync();
-        Assert.Equal(2, report.Total);
         var dashboard = f.Page(new DashboardModel(f.Db), actor);
         await dashboard.OnGetAsync(null);
         Assert.Equal(2, dashboard.CompletedCount);

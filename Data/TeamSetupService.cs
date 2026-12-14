@@ -43,9 +43,8 @@ public sealed class TeamSetupService
                 return "Type the exact team name to confirm deletion.";
             if (string.IsNullOrWhiteSpace(reason) || reason.Length > 500)
                 return "Enter a deletion reason of up to 500 characters.";
-            if (await _db.MDRecords.AnyAsync(r => r.TeamId == teamId) ||
-                await _db.RiskIssues.AnyAsync(r => r.TeamId == teamId))
-                return "This team owns deliverables or risk and issue records. Keep the team to preserve access to its work.";
+            if (await _db.MDRecords.AnyAsync(r => r.TeamId == teamId))
+                return "This team owns deliverables. Keep the team to preserve access to its work.";
 
             var members = await _db.TeamMemberships.Where(m => m.TeamId == teamId).ToListAsync();
             var managers = await _db.TeamManagers.Where(m => m.TeamId == teamId).ToListAsync();

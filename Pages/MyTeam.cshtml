@@ -173,7 +173,7 @@
                         <summary>Delete team</summary>
                         @if (Model.TeamHasWork(team.Id))
                         {
-                            <p class="mt-muted">This team owns deliverables or risk and issue records. It cannot be deleted while those records are linked.</p>
+                            <p class="mt-muted">This team owns deliverables. It cannot be deleted while those records are linked.</p>
                         }
                         else
                         {

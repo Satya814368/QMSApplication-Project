@@ -76,6 +76,9 @@ public class RoleHttpTests
         {
             var db = scope.ServiceProvider.GetRequiredService<QMSPortalDbContext>();
             await db.Database.EnsureCreatedAsync();
+            // Regression: the application model must not depend on retired risk tables.
+            Assert.DoesNotContain(db.Model.GetEntityTypes(), e =>
+                e.ClrType.Name is "RiskIssue" or "RiskIssueAudit");
             foreach (var pair in new[]
             {
                 ("admin", "Admin"),
@@ -182,7 +185,10 @@ public class RoleHttpTests
         Assert.True(anonymous.Headers.Location?.ToString() == "/Login", $"Anonymous search returned {anonymous.StatusCode}: {await anonymous.Content.ReadAsStringAsync()}");
         await Login("guest");
         Assert.Contains("Continue to Dashboard", await Get("/Welcome"));
-        Assert.Contains("FOREIGN-SECRET-TEXT", await Get("/Reports"));
+        var guestReports = await Get("/Reports");
+        Assert.Contains("This module is coming soon.", guestReports);
+        Assert.DoesNotContain("FOREIGN-SECRET-TEXT", guestReports);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync("/Reports?handler=Export&Section=overview")).StatusCode);
         await Denied("/MDCreate");
         await Denied("/ManageUsers");
         var guestMd = await Get("/md");
@@ -194,11 +200,20 @@ public class RoleHttpTests
         Assert.Contains("OWN-ONLY-TEXT", md);
         Assert.DoesNotContain("FOREIGN-SECRET-TEXT", md);
         Assert.Contains("MDEdit", md);
-        Assert.DoesNotContain("FOREIGN-SECRET-TEXT", await Get("/Reports"));
+        var managerReports = await Get("/Reports?Section=timesheets");
+        Assert.Contains("This module is coming soon.", managerReports);
+        Assert.DoesNotContain("FOREIGN-SECRET-TEXT", managerReports);
+        Assert.DoesNotContain("OWN-ONLY-TEXT", managerReports);
         await Denied($"/MDTasks/{otherId}");
         Assert.Contains("Save changes", await Get("/MDEdit?id=MD-OWN"));
         Assert.Contains("Choose owning team", await Get("/MDCreate"), StringComparison.OrdinalIgnoreCase);
         await Login("admin");
+        var myTeam = await Get("/MyTeam");
+        Assert.Contains("My Team", myTeam);
+        Assert.Contains("This team owns deliverables.", myTeam);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync("/Risks")).StatusCode);
+        Assert.Contains("This module is coming soon.", await Get("/Reports"));
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync("/Reports?handler=Export&Section=audit")).StatusCode);
         var users = await Get("/ManageUsers");
         Assert.Contains("Manage Users", users);
         Assert.DoesNotContain("Create password reset link", users);
