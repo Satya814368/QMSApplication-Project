@@ -88,6 +88,7 @@
                 <p class="qms-nav-label">Workspace</p>
                 @foreach (var item in pages)
                 {
+                    if (item.Key == "reports" && QMSApplication.Data.TeamSetupService.Role(role) is not ("Admin" or "Manager")) { continue; }
                     if (item.Key == "myteam" && !new[] { "Admin", "Manager", "Team Lead" }.Contains(QMSApplication.Data.TeamSetupService.Role(role))) { continue; }
                     if (item.Key == "manageusers" && QMSApplication.Data.TeamSetupService.Role(role) != "Admin") { continue; }
                     var url = string.IsNullOrEmpty(item.Module) ? Url.Page(item.Page) : Url.Page(item.Page, new { module = item.Module });

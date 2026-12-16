@@ -11,7 +11,8 @@
         (Title: "Time Sheets", Url: "/Timesheets", Module: ""),
         (Title: "Guidelines", Url: "/Guidelines", Module: ""),
         (Title: "Settings", Url: "/Settings", Module: "")
-    }.Where(p => (p.Title != "Manage Users" || QMSApplication.Data.TeamSetupService.Role(Context.Session.GetString("UserRole")) == "Admin")
+    }.Where(p => (p.Title != "Reports" || QMSApplication.Data.TeamSetupService.Role(Context.Session.GetString("UserRole")) is "Admin" or "Manager")
+        && (p.Title != "Manage Users" || QMSApplication.Data.TeamSetupService.Role(Context.Session.GetString("UserRole")) == "Admin")
         && (p.Title != "My Team" || new[] { "Admin", "Manager", "Team Lead" }.Contains(QMSApplication.Data.TeamSetupService.Role(Context.Session.GetString("UserRole"))))).ToArray();
 
     var currentPath = Context.Request.Path.Value?.TrimEnd('/') ?? "/";

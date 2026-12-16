@@ -9,6 +9,8 @@ public class TimeEntry
     public DeliverableTarget? Target { get; set; }
     [Required, MaxLength(24)] public string Kind { get; set; } = "Task";
     [MaxLength(120)] public string Description { get; set; } = "";
+    [MaxLength(40)] public string? Category { get; set; }
+    [MaxLength(500)] public string? Remarks { get; set; }
     public DateTime StartUtc { get; set; }
     public DateTime? EndUtc { get; set; }
     public int? WorkMinutes { get; set; }

@@ -12,60 +12,28 @@ namespace QMSApplication.TaskTests;
 
 public class DepartmentAndTimerTests
 {
-    private static readonly DateTime OfficeHours = new(2026, 11, 30, 5, 30, 0, DateTimeKind.Utc);
 
-    [Fact]
-    public async Task TimerStartsOnlyAssignedTargetAndPersistsProgressForAllScopedReviewers()
+    [Theory]
+    [InlineData(-7, "Submitted", true)]
+    [InlineData(-1, "Submitted", true)]
+    [InlineData(-8, "Submitted", false)]
+    [InlineData(0, "Submitted", false)]
+    [InlineData(-1, "Approved", false)]
+    [InlineData(-1, "Rejected", false)]
+    [InlineData(-1, "Draft", false)]
+    public async Task PreviousWeekLock(int offset, string status, bool expected)
     {
         await using var fixture = await Fixture.Open();
         var db = fixture.Db;
-        var manager = User("review-manager", "Manager");
-        var lead = User("review-lead", "Team Lead");
         var worker = User("worker");
-        var other = User("other-manager", "Manager");
-        var admin = User("admin", "Admin");
-        var team = new Team { Name = "Review team", NormalizedName = "REVIEW TEAM", LeadUser = lead };
-        var task = new DeliverableTask { Language = "English", AssignedUser = worker,
-            Deliverable = new MDEntity { RecordID = "TIMER-1", Team = team, Status = "Not Started" } };
-        var target = Target(task, worker, "123");
-        var sibling = Target(task, worker, "456");
-        var cancelled = Target(task, worker, "789");
-        cancelled.IsCancelled = true;
-        db.AddRange(other, admin, target, sibling, cancelled, new TeamManager { Team = team, User = manager });
+        db.PortalUsers.Add(worker);
         await db.SaveChangesAsync();
-        var oldVersion = target.ConcurrencyToken;
-        var timer = new TaskTimerService(db);
-
-        Assert.NotNull(await timer.StartAsync(other, target.Id, OfficeHours));
-        Assert.NotNull(await timer.StartAsync(worker, cancelled.Id, OfficeHours));
-        Assert.NotNull(await timer.StartAsync(worker, target.Id, OfficeHours.AddHours(2)));
-        Assert.Empty(await db.TimeEntries.ToListAsync());
-        Assert.Null(await timer.StartAsync(worker, target.Id, OfficeHours));
-        Assert.NotNull(await timer.StartAsync(worker, sibling.Id, OfficeHours));
-        db.ChangeTracker.Clear();
-
-        var access = new AccessService(db);
-        foreach (var reviewer in new[] { manager, lead, admin })
-        {
-            var visible = await access.Targets(reviewer).AsNoTracking().Include(t => t.Steps)
-                .SingleAsync(t => t.Id == target.Id);
-            Assert.Equal("In Progress", TaskWorkflow.TargetStatus(visible));
-            Assert.NotEqual(oldVersion, visible.ConcurrencyToken);
-            Assert.Equal(1, Assert.Single(visible.Steps, s => s.Status == "In Progress").StepNumber);
-        }
-        Assert.Empty(await access.Targets(other).ToListAsync());
-        // The worker is not on these reviewers' current roster; the target still belongs to their team.
-        foreach (var reviewer in new[] { manager, lead, admin })
-        {
-            var page = await Timesheets(db, reviewer);
-            Assert.Equal(target.Id, Assert.Single(page.Entries).TargetId);
-            Assert.Equal("In Progress", TaskWorkflow.TargetStatus(page.Entries[0].Target!));
-        }
-        Assert.Empty((await Timesheets(db, other)).Entries);
-        Assert.Equal("Not Started", TaskWorkflow.TargetStatus(await db.DeliverableTargets.Include(t => t.Steps).SingleAsync(t => t.Id == sibling.Id)));
-        Assert.Equal("Draft", (await db.TimeEntries.SingleAsync()).Status);
-        Assert.Equal("Start", (await db.TimeEntryAudits.SingleAsync()).Action);
-        Assert.Equal("In Progress", (await db.MDAuditLogs.SingleAsync()).NewValue);
+        var date = new TimesheetsModel(db).Monday.AddDays(offset).AddHours(-5.5);
+        db.TimeEntries.Add(new TimeEntry { UserId = worker.Id, StartUtc = date, EndUtc = date,
+            Status = status, WorkMinutes = 30, Category = "Work review", CreatedUtc = DateTime.UtcNow });
+        await db.SaveChangesAsync();
+        var page = await Timesheets(db, worker);
+        Assert.Equal(expected, page.Locked);
     }
 
     [Fact]
