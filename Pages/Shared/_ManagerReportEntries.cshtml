@@ -1,0 +1,26 @@
+@model List<QMSApplication.Pages.ReportsModel.Entry>
+@using QMSApplication.Pages
+<div class="mr-scroll">
+    <table class="mr-table">
+        <thead><tr><th scope="col">Employee</th><th scope="col">Date (IST)</th><th scope="col">Category</th><th scope="col">Task Description</th><th scope="col">Duration</th><th scope="col">Status</th><th scope="col">Remarks</th></tr></thead>
+        <tbody>
+        @foreach (var entry in Model)
+        {
+            <tr>
+                <td>@entry.Employee</td>
+                <td class="mr-num">@entry.Date.ToString("dd MMM yyyy")
+                    @if (entry.Start.HasValue && entry.End.HasValue)
+                    {
+                        <div class="mr-muted">@entry.Start.Value.ToString("HH:mm") – @(entry.End.Value.Date == entry.Date ? entry.End.Value.ToString("HH:mm") : entry.End.Value.ToString("dd MMM HH:mm"))</div>
+                    }
+                </td>
+                <td>@entry.Category</td>
+                <td>@entry.Description</td>
+                <td class="mr-num">@ReportsModel.Duration(entry.Minutes)</td>
+                <td><span class="mr-status @(entry.Status == "Approved" ? "mr-approved" : entry.Status == "Submitted" ? "mr-submitted" : entry.Status == "Rejected" ? "mr-rejected" : "")">@entry.Status</span></td>
+                <td>@entry.Remarks</td>
+            </tr>
+        }
+        </tbody>
+    </table>
+</div>

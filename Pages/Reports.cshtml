@@ -2,8 +2,237 @@
 @model QMSApplication.Pages.ReportsModel
 @{ ViewData["Title"] = "Reports"; }
 
-<div class="d-flex align-items-center justify-content-center px-3 py-5" style="min-height: 65vh;">
-    <section class="card text-center shadow-sm p-4 p-md-5 w-100" style="max-width: 500px;" aria-labelledby="reports-coming-soon">
-        <h1 id="reports-coming-soon" class="h3 mb-0">This module is coming soon.</h1>
-    </section>
-</div>
+@if (!Model.IsManager)
+{
+    <div class="d-flex align-items-center justify-content-center px-3 py-5" style="min-height: 65vh;">
+        <section class="card text-center shadow-sm p-4 p-md-5 w-100" style="max-width: 500px;" aria-labelledby="reports-coming-soon">
+            <h1 id="reports-coming-soon" class="h3 mb-0">This module is coming soon.</h1>
+        </section>
+    </div>
+}
+else
+{
+    <style>
+        .mr-wrap{width:100%;min-width:0;--mr-line:var(--qms-line,#dce4ed);--mr-soft:var(--pmt-surface-alt,#f5f8fc);--mr-surface:var(--pmt-surface,#fff);--mr-muted:var(--qms-muted,#65758a);--mr-accent:var(--pmt-link,#1755a0)}
+        .mr-wrap [hidden]{display:none!important}.mr-heading,.mr-section-head,.mr-actions,.mr-total{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}.mr-heading{margin-bottom:14px}.mr-heading h1{margin:0 0 3px;font-size:25px}.mr-muted{color:var(--mr-muted);font-size:12px}.mr-panel{background:var(--mr-surface);border:1px solid var(--mr-line);border-radius:10px;margin-bottom:14px;min-width:0;overflow:hidden}.mr-section-head{padding:13px 15px}.mr-section-head h2{font-size:17px;margin:0 0 3px;font-weight:650}.mr-filters,.mr-export-fields{display:flex;align-items:end;gap:12px;flex-wrap:wrap;padding:13px 15px}.mr-field{flex:1 1 210px;min-width:0}.mr-field label{display:block;margin-bottom:4px;font-size:12px;font-weight:650}.mr-field input,.mr-field select{width:100%;min-width:0}.mr-filters .btn,.mr-heading .btn{white-space:nowrap}.mr-scroll{overflow-x:auto;max-width:100%}.mr-table{width:100%;border-collapse:collapse;font-size:13px;min-width:680px;margin:0!important}.mr-table th,.mr-table td{padding:10px 12px;text-align:left;vertical-align:middle;border-bottom:1px solid var(--mr-line);overflow-wrap:anywhere}.mr-table thead th{background:var(--mr-soft);font-size:12px;font-weight:650;white-space:normal}.mr-table .mr-id{color:var(--mr-accent);font-weight:650;white-space:nowrap}.mr-table .mr-milestone{font-weight:600;min-width:160px}.mr-table .mr-users{min-width:135px}.mr-table .mr-time-cell{min-width:150px;width:21%}.mr-table .mr-export-cell{width:132px;white-space:nowrap}.mr-table tbody tr:last-child td{border-bottom:0}.mr-time{display:flex;width:100%;align-items:center;justify-content:space-between;gap:8px;background:transparent;border:1px solid var(--mr-line);border-radius:6px;padding:6px 9px;text-align:left;color:var(--mr-accent)}.mr-time span{display:block}.mr-time[aria-expanded=true]{background:var(--mr-soft);border-color:var(--mr-accent)}.mr-time .mr-arrow{font-size:15px}.mr-time[aria-expanded=true] .mr-arrow{transform:rotate(180deg)}.mr-detail-cell{padding:0!important;background:var(--mr-soft)}.mr-detail{padding:12px}.mr-detail-head{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px}.mr-detail .mr-table{min-width:850px;background:var(--mr-surface);border:1px solid var(--mr-line);font-size:12px}.mr-detail .mr-table td,.mr-detail .mr-table th{padding:8px}.mr-general{min-width:580px}.mr-total{padding:9px 15px;border-top:1px solid var(--mr-line);font-size:12px;color:var(--mr-muted)}.mr-empty{padding:16px!important;color:var(--mr-muted)}.mr-status{font-size:11px;font-weight:600;padding:4px 8px;border-radius:5px;white-space:nowrap;border:1px solid var(--mr-line)}.mr-approved{color:var(--pmt-success,#176e45)}.mr-submitted{color:var(--pmt-warning,#94600b)}.mr-rejected{color:var(--pmt-danger,#ae3344)}.mr-num{white-space:nowrap;font-variant-numeric:tabular-nums}.mr-excel-head{background:#217346;color:white;padding:12px 15px;display:flex;justify-content:space-between;align-items:center;gap:10px}.mr-excel-head .mr-muted{color:#d7f2e2}.mr-excel-head .btn{color:white;border-color:#ffffff90}.mr-export-fields .mr-field{flex-basis:145px}.mr-export-fields .mr-actions{justify-content:flex-end}.mr-export-scope{font-weight:600}.mr-wrap button:focus-visible,.mr-wrap a:focus-visible{outline:2px solid var(--mr-accent);outline-offset:2px}
+        @@media(max-width:650px){.mr-filters,.mr-export-fields{gap:8px;padding:10px}.mr-field{flex-basis:100%}.mr-heading h1{font-size:22px}.mr-section-head{padding:11px}}
+    </style>
+    <div class="mr-wrap" id="manager-reports">
+        <header class="mr-heading">
+            <div><h1>Timesheet Reports</h1><div class="mr-muted">@(string.IsNullOrEmpty(Model.DepartmentName) ? "No department assigned" : Model.DepartmentName + " department") · India Standard Time (IST)</div></div>
+            @if (Model.Notice == null)
+            {
+                <button type="button" class="btn btn-success" data-export-scope="All" data-export-label="All selected timesheets">Export All to Excel</button>
+            }
+        </header>
+
+        @if (Model.Notice != null)
+        {
+            <div class="alert alert-warning" role="status">@Model.Notice</div>
+        }
+        else
+        {
+            <form method="get" asp-page="/Reports" class="mr-panel mr-filters" id="mr-filter-form" aria-label="Report filters">
+                <div class="mr-field">
+                    <label for="mr-lead">Team Lead</label>
+                    <select class="form-select" id="mr-lead" name="leadId">
+                        <option value="">All Teams</option>
+                        @foreach (var lead in Model.Leads)
+                        {
+                            <option value="@lead.Id" selected="@(lead.Id == Model.LeadId ? "selected" : null)">@lead.Name</option>
+                        }
+                    </select>
+                </div>
+                <div class="mr-field">
+                    <label for="mr-employee">Employee</label>
+                    <select class="form-select" id="mr-employee" name="employeeId">
+                        <option value="">All Employees</option>
+                        @foreach (var employee in Model.Employees)
+                        {
+                            <option value="@employee.Id" selected="@(employee.Id == Model.EmployeeId ? "selected" : null)">@employee.Name (@employee.Username)</option>
+                        }
+                    </select>
+                </div>
+                <a asp-page="/Reports" class="btn btn-outline-secondary">Clear Filters</a>
+                <noscript><button type="submit" class="btn btn-primary">Apply Filters</button></noscript>
+            </form>
+
+            <section class="mr-panel" id="mr-export-panel" hidden aria-labelledby="mr-export-title">
+                <header class="mr-excel-head">
+                    <div><strong id="mr-export-title">Export to Excel</strong><div class="mr-muted" id="mr-export-label"></div></div>
+                    <button type="button" class="btn btn-sm btn-outline-light" id="mr-export-close">Close</button>
+                </header>
+                <form method="get" asp-page="/Reports" id="mr-export-form" class="mr-export-fields">
+                    <input type="hidden" name="handler" value="Export" />
+                    <input type="hidden" name="scope" id="mr-export-scope" value="All" />
+                    <input type="hidden" name="recordId" id="mr-export-record" />
+                    <input type="hidden" name="meetingEmployeeId" id="mr-export-meeting" />
+                    <input type="hidden" name="leadId" value="@Model.LeadId" />
+                    <input type="hidden" name="employeeId" value="@Model.EmployeeId" />
+                    <div class="mr-field">
+                        <label for="mr-period">Report period</label>
+                        <select class="form-select" name="period" id="mr-period">
+                            <option value="All">All Records</option>
+                            <option value="Daily">Daily</option>
+                            <option value="Weekly">Weekly</option>
+                            <option value="Monthly">Monthly</option>
+                            <option value="Custom">Custom Date Range</option>
+                        </select>
+                    </div>
+                    <div class="mr-field" id="mr-reference-wrap" hidden>
+                        <label for="mr-reference" id="mr-reference-label">Date (IST)</label>
+                        <input class="form-control" type="date" id="mr-reference" name="referenceDate" value="@Model.Today.ToString("yyyy-MM-dd")" disabled />
+                    </div>
+                    <div class="mr-field" id="mr-from-wrap" hidden>
+                        <label for="mr-from">From (IST)</label>
+                        <input class="form-control" type="date" id="mr-from" name="from" value="@Model.Today.ToString("yyyy-MM-dd")" disabled />
+                    </div>
+                    <div class="mr-field" id="mr-to-wrap" hidden>
+                        <label for="mr-to">To (IST)</label>
+                        <input class="form-control" type="date" id="mr-to" name="to" value="@Model.Today.ToString("yyyy-MM-dd")" disabled />
+                    </div>
+                    <div class="mr-actions"><button type="submit" class="btn btn-success">Download Excel (.xlsx)</button></div>
+                </form>
+            </section>
+
+            <section class="mr-panel" aria-labelledby="mr-milestones">
+                <div class="mr-section-head">
+                    <div><h2 id="mr-milestones">Milestone Timesheets</h2><div class="mr-muted">Select recorded timesheets to view entry details.</div></div>
+                    <span class="mr-muted">@Model.Milestones.Count milestone(s)</span>
+                </div>
+                <div class="mr-scroll">
+                    <table class="mr-table">
+                        <thead><tr><th scope="col">Record ID</th><th scope="col">Milestone Name</th><th scope="col">Assigned Users</th><th scope="col">Recorded Timesheets</th><th scope="col">Export to Excel</th></tr></thead>
+                        <tbody>
+                            @if (Model.Milestones.Count == 0)
+                            {
+                                <tr><td colspan="5" class="mr-empty">No milestone records match the selected filters.</td></tr>
+                            }
+                            @foreach (var item in Model.Milestones)
+                            {
+                                var detailId = "mr-record-" + item.Id;
+                                <tr>
+                                    <td class="mr-id">@item.RecordId</td>
+                                    <td class="mr-milestone">@(string.IsNullOrWhiteSpace(item.Milestone) ? "—" : item.Milestone)</td>
+                                    <td class="mr-users">
+                                        @if (item.AssignedUsers.Count == 0) { <span class="mr-muted">—</span> }
+                                        @foreach (var user in item.AssignedUsers) { <div>@user.Name</div> }
+                                    </td>
+                                    <td class="mr-time-cell">
+                                        <button class="mr-time" type="button" aria-expanded="false" aria-controls="@detailId" data-detail="@detailId">
+                                            <span><strong>@item.Entries.Count @(item.Entries.Count == 1 ? "entry" : "entries")</strong><span class="mr-muted">@ReportsModel.Duration(ReportsModel.Total(item.Entries)) recorded</span></span><span class="mr-arrow" aria-hidden="true">⌄</span>
+                                        </button>
+                                    </td>
+                                    <td class="mr-export-cell"><button type="button" class="btn btn-sm btn-outline-success" data-export-scope="Milestone" data-export-id="@item.Id" data-export-label="@item.RecordId — @item.Milestone">Excel</button></td>
+                                </tr>
+                                <tr id="@detailId" hidden><td colspan="5" class="mr-detail-cell">
+                                    <div class="mr-detail">
+                                        <div class="mr-detail-head"><strong>Recorded timesheet details</strong><span class="mr-muted">@ReportsModel.Duration(ReportsModel.Total(item.Entries)) total</span></div>
+                                        @if (item.Entries.Count == 0) { <div class="mr-empty">No timesheets recorded for this milestone.</div> }
+                                        else
+                                        {
+                                            <partial name="_ManagerReportEntries" model="item.Entries" />
+                                        }
+                                    </div>
+                                </td></tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+                <div class="mr-total"><span>@Model.MilestoneCount recorded entries</span><strong>Total recorded: @ReportsModel.Duration(Model.MilestoneMinutes)</strong></div>
+            </section>
+
+            <section class="mr-panel" aria-labelledby="mr-meetings">
+                <div class="mr-section-head">
+                    <div><h2 id="mr-meetings">Meetings</h2><div class="mr-muted">Recorded timesheets not linked to a milestone.</div></div>
+                </div>
+                <div class="mr-scroll">
+                    <table class="mr-table mr-general">
+                        <thead><tr><th scope="col">Employee</th><th scope="col">Category</th><th scope="col">Recorded Timesheets</th><th scope="col">Export to Excel</th></tr></thead>
+                        <tbody>
+                            @if (Model.Meetings.Count == 0)
+                            {
+                                <tr><td colspan="4" class="mr-empty">No unlinked timesheets match the selected filters.</td></tr>
+                            }
+                            @foreach (var item in Model.Meetings)
+                            {
+                                var detailId = "mr-meeting-" + item.EmployeeId;
+                                <tr>
+                                    <td><strong>@item.Employee</strong></td>
+                                    <td>@string.Join(", ", item.Categories)</td>
+                                    <td class="mr-time-cell">
+                                        <button class="mr-time" type="button" aria-expanded="false" aria-controls="@detailId" data-detail="@detailId">
+                                            <span><strong>@item.Entries.Count @(item.Entries.Count == 1 ? "entry" : "entries")</strong><span class="mr-muted">@ReportsModel.Duration(ReportsModel.Total(item.Entries)) recorded</span></span><span class="mr-arrow" aria-hidden="true">⌄</span>
+                                        </button>
+                                    </td>
+                                    <td class="mr-export-cell"><button type="button" class="btn btn-sm btn-outline-success" data-export-scope="Meetings" data-export-id="@item.EmployeeId" data-export-label="Meetings — @item.Employee">Excel</button></td>
+                                </tr>
+                                <tr id="@detailId" hidden><td colspan="4" class="mr-detail-cell">
+                                    <div class="mr-detail">
+                                        <div class="mr-detail-head"><strong>Recorded timesheet details</strong><span class="mr-muted">@ReportsModel.Duration(ReportsModel.Total(item.Entries)) total</span></div>
+                                        <partial name="_ManagerReportEntries" model="item.Entries" />
+                                    </div>
+                                </td></tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+                <div class="mr-total"><span>@Model.MeetingCount recorded entries</span><strong>Total recorded: @ReportsModel.Duration(Model.MeetingMinutes)</strong></div>
+            </section>
+        }
+    </div>
+    <script>
+        (() => {
+            const root = document.getElementById('manager-reports');
+            const form = root.querySelector('#mr-filter-form');
+            if (!form) return;
+            const lead = root.querySelector('#mr-lead');
+            const employee = root.querySelector('#mr-employee');
+            lead.addEventListener('change', () => { employee.value = ''; form.submit(); });
+            employee.addEventListener('change', () => form.submit());
+            root.querySelectorAll('[data-detail]').forEach(button => {
+                button.addEventListener('click', () => {
+                    const row = document.getElementById(button.dataset.detail);
+                    const open = button.getAttribute('aria-expanded') === 'true';
+                    root.querySelectorAll('[data-detail][aria-expanded="true"]').forEach(other => {
+                        other.setAttribute('aria-expanded', 'false');
+                        document.getElementById(other.dataset.detail).hidden = true;
+                    });
+                    if (!open) { button.setAttribute('aria-expanded', 'true'); row.hidden = false; }
+                });
+            });
+            const panel = root.querySelector('#mr-export-panel');
+            const period = root.querySelector('#mr-period');
+            const reference = root.querySelector('#mr-reference');
+            const from = root.querySelector('#mr-from');
+            const to = root.querySelector('#mr-to');
+            function setField(input, wrap, show) { wrap.hidden = !show; input.disabled = !show; input.required = show; }
+            function syncPeriod() {
+                const p = period.value;
+                setField(reference, root.querySelector('#mr-reference-wrap'), ['Daily', 'Weekly', 'Monthly'].includes(p));
+                root.querySelector('#mr-reference-label').textContent = p === 'Weekly' ? 'Week containing' : p === 'Monthly' ? 'Month containing' : 'Date (IST)';
+                setField(from, root.querySelector('#mr-from-wrap'), p === 'Custom');
+                setField(to, root.querySelector('#mr-to-wrap'), p === 'Custom');
+                validateDates();
+            }
+            function validateDates() {
+                to.setCustomValidity(period.value === 'Custom' && from.value && to.value && from.value > to.value ? 'To date must be on or after From date.' : '');
+            }
+            period.addEventListener('change', syncPeriod);
+            from.addEventListener('input', validateDates);
+            to.addEventListener('input', validateDates);
+            let lastButton;
+            root.querySelectorAll('[data-export-scope]').forEach(button => button.addEventListener('click', () => {
+                lastButton = button;
+                const scope = button.dataset.exportScope;
+                root.querySelector('#mr-export-scope').value = scope;
+                root.querySelector('#mr-export-record').value = scope === 'Milestone' ? button.dataset.exportId : '';
+                root.querySelector('#mr-export-meeting').value = scope === 'Meetings' ? button.dataset.exportId : '';
+                root.querySelector('#mr-export-label').textContent = button.dataset.exportLabel + ' · ' + lead.selectedOptions[0].text + ' · ' + employee.selectedOptions[0].text;
+                period.value = 'All'; syncPeriod(); panel.hidden = false;
+                period.focus();
+            }));
+            root.querySelector('#mr-export-close').addEventListener('click', () => { panel.hidden = true; if (lastButton) lastButton.focus(); });
+        })();
+    </script>
+}
