@@ -14,7 +14,7 @@ public class TimeEntry
     public DateTime StartUtc { get; set; }
     public DateTime? EndUtc { get; set; }
     public int? WorkMinutes { get; set; }
-    [Required, MaxLength(20)] public string Status { get; set; } = "Draft";
+    [ConcurrencyCheck, Required, MaxLength(20)] public string Status { get; set; } = "Draft";
     public long? CreatedById { get; set; }
     public DateTime CreatedUtc { get; set; }
     public DateTime? ReviewedUtc { get; set; }

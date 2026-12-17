@@ -21,7 +21,125 @@
 <div class="ts-wrap">
 <div class="ts-header"><div><h1>Time Sheets</h1><p class="ts-muted">9:00 AM–6:00 PM · Lunch 1:00–2:00 PM · 8 working hours · India Standard Time</p></div><span class="ts-pill">@Model.RoleName view</span></div>
 @if (!string.IsNullOrEmpty(Model.Notice)){<div class="alert alert-info">@Model.Notice</div>}
+@if (Model.CanReview)
+{
+    var pending = Model.Entries.Where(Model.CanReviewEntry).OrderByDescending(Model.BlocksEntry).ThenBy(x => x.StartUtc).ThenBy(x => x.Id).ToList();
+    <section class="ts-card ts-entry-section" aria-labelledby="approval-heading">
+        <h2 class="ts-title" id="approval-heading">Timesheet approvals <span class="ts-pill">@pending.Count pending</span></h2>
+        <p class="ts-muted">@(Model.RoleName == "Admin" ? "All departments" : Model.DepartmentLabel) · @pending.Count(Model.BlocksEntry) blocking time entry · All dates in IST</p>
+        @if (pending.Count == 0)
+        {
+            <p>No timesheets are waiting for your review.</p>
+        }
+        else
+        {
+            <div class="ts-scroll"><table class="ts-table">
+            <thead><tr><th>Employee</th><th>Department</th><th>Date and time</th><th>Category</th>
+            <th>Description</th><th>Duration</th><th>Remarks</th><th>Decision</th></tr></thead>
+            <tbody>
+            @foreach (var e in pending)
+            {
+                <tr>
+                <td><strong>@e.User.FullName</strong><div class="ts-muted">@e.User.Username · @e.User.Role · #@e.Id</div>
+                @if (Model.BlocksEntry(e)) { <strong class="text-danger">Blocking time entry</strong> }</td>
+                <td>@(e.User.Department?.Name ?? "Unassigned")</td>
+                <td>@TimesheetsModel.Local(e.StartUtc).ToString("dd MMM yyyy")
+                @if (e.EndUtc.HasValue && e.EndUtc > e.StartUtc)
+                {
+                    <div>@TimesheetsModel.Local(e.StartUtc).ToString("HH:mm") – @TimesheetsModel.Local(e.EndUtc.Value).ToString("HH:mm")</div>
+                }
+                </td>
+                <td>@(e.Category ?? e.Kind)</td>
+                <td style="white-space:normal;min-width:150px;overflow-wrap:anywhere">@e.Target?.TargetNumber @e.Description</td>
+                <td>@(e.WorkMinutes / 60)h @(e.WorkMinutes % 60)m</td>
+                <td style="white-space:normal;overflow-wrap:anywhere;max-width:240px">@e.Remarks</td>
+                <td><form method="post" asp-page-handler="Review" style="min-width:190px">
+                    <input type="hidden" name="entryId" value="@e.Id" />
+                    <input name="comment" aria-label="Review comment for @e.User.FullName" maxlength="500" placeholder="Optional comment" style="width:100%;margin-bottom:6px" />
+                    <div><button type="submit" class="ts-btn ok" name="approve" value="true">Approve</button>
+                    <button type="submit" class="ts-btn warn" name="approve" value="false">Reject</button></div>
+                </form></td>
+                </tr>
+            }
+            </tbody></table></div>
+        }
+    </section>
+}
 @{ var taskMinutes = Model.TodayMinutes("Task"); var otherMinutes = Model.TodayMinutes("Other"); var today = Model.Today; }
+@if (Model.CanReview)
+{
+    var recipients = Model.Recipients.ToList();
+    <section id="group-time" class="ts-card ts-entry-section">
+        <h2 class="ts-title">Add a meeting, session or training</h2>
+        @if (Model.RoleName == "Admin")
+        {
+            <form method="get" action="#group-time" class="ts-form">
+                <div><label for="SelectedDepartment">Department</label>
+                <select asp-for="SelectedDepartment" required onchange="this.form.requestSubmit()">
+                    <option value="">Select department</option>
+                    @foreach (var dept in Model.Employees.Where(u => u.Department != null).GroupBy(u => u.DepartmentId).OrderBy(g => g.First().Department!.Name))
+                    {
+                        <option value="@dept.Key">@(dept.First().Department!.Name)</option>
+                    }
+                </select></div>
+                <button class="ts-btn alt">Show employees</button>
+            </form>
+        }
+        else
+        {
+            <p>Department · <strong>@Model.DepartmentLabel</strong></p>
+        }
+        @if (Model.EntryDepartment.HasValue && recipients.Count > 0)
+        {
+            <form method="post" asp-page-handler="Meeting" id="group-entry">
+                <input type="hidden" name="departmentId" value="@Model.EntryDepartment" />
+                <fieldset style="margin:12px 0;padding:12px;border:1px solid #cad5e2;border-radius:8px">
+                    <legend style="font-size:15px">Employees · @recipients.First().Department?.Name</legend>
+                    <label><input type="checkbox" id="all-members" /> Entire department (excluding yourself)</label>
+                    <span id="member-count" class="ts-pill" aria-live="polite"></span>
+                    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:8px;max-height:210px;overflow:auto;margin-top:10px">
+                    @foreach (var person in recipients)
+                    {
+                        <label><input type="checkbox" name="userIds" value="@person.Id" /> @person.FullName <small>(@person.Username · @person.Role)</small></label>
+                    }
+                    </div>
+                </fieldset>
+                <div class="ts-form">
+                    <div><label for="bulk-kind">Activity</label><select id="bulk-kind" name="kind"><option>Meeting</option><option>Session</option><option>Training</option></select></div>
+                    <div><label for="bulk-desc">Description</label><input name="description" id="bulk-desc" maxlength="120" required /></div>
+                    <div><label for="bulk-day">Date</label><input id="bulk-day" type="date" name="day" max="@today.ToString("yyyy-MM-dd")" value="@today.ToString("yyyy-MM-dd")" required /></div>
+                    <div><label for="bulk-start">Start (IST)</label><input id="bulk-start" name="start" type="time" required /></div>
+                    <div><label for="bulk-end">End (IST)</label><input id="bulk-end" name="end" type="time" required /></div>
+                    <div><label for="bulk-remarks">Remarks</label><input id="bulk-remarks" name="remarks" maxlength="500" /></div>
+                    <button class="ts-btn" id="bulk-send">Submit for approval</button>
+                </div>
+                <p class="ts-muted">One entry per selected employee. Employees do not need to submit again.</p>
+            </form>
+            <script>
+            (() => {
+                const form = document.getElementById('group-entry');
+                const all = document.getElementById('all-members');
+                const members = Array.from(form.querySelectorAll('[name="userIds"]'));
+                function refresh() {
+                    const count = members.filter(m => m.checked).length;
+                    all.checked = count === members.length;
+                    all.indeterminate = count > 0 && !all.checked;
+                    document.getElementById('member-count').textContent = count + ' selected';
+                    document.getElementById('bulk-send').disabled = !count;
+                }
+                all.addEventListener('change', () => { members.forEach(m => m.checked = all.checked); refresh(); });
+                members.forEach(m => m.addEventListener('change', refresh));
+                window.addEventListener('pageshow', refresh);
+                refresh();
+            })();
+            </script>
+        }
+        else if (Model.EntryDepartment.HasValue || Model.RoleName == "Manager")
+        {
+            <p>No eligible employees. Check department assignments in Manage Users.</p>
+        }
+    </section>
+}
 <div class="ts-grid">
 @foreach(var card in new[] { ("Task time",taskMinutes), ("Meetings/Sessions/Training",otherMinutes), ("Balance time",Math.Max(0,480-taskMinutes-otherMinutes)) }) { <div class="ts-card"><div class="ts-muted">@card.Item1</div><div class="ts-number">@(card.Item2/60)h @(card.Item2%60)m</div></div> }
 </div>
@@ -36,17 +154,32 @@
 }
 <section class="ts-card ts-entry-section">
     <h2 class="ts-title">Enter timesheets here</h2>
-    @if (locked) { <div class="alert alert-warning" role="alert">@TimesheetsModel.LockMessage</div> }
+    @if (locked)
+    {
+        <div class="alert alert-warning" role="alert">
+            <strong>@TimesheetsModel.LockMessage</strong>
+            <p>Department · @Model.DepartmentLabel. Share these IDs with your manager or Admin.</p>
+            <ul>
+            @foreach (var item in Model.Mine.Where(Model.BlocksEntry))
+            {
+                <li>#@item.Id · @TimesheetsModel.Local(item.StartUtc).ToString("dd MMM yyyy") · @(item.Category ?? item.Kind) · @item.Description</li>
+            }
+            </ul>
+            <a asp-page="/Timesheets">Refresh approval status</a>
+        </div>
+    }
     <form method="post" asp-page-handler="Record">
         <fieldset disabled="@locked" class="ts-form" style="border:0;padding:0;margin:0">
             <div><label for="category">Category</label>
                 <select id="category" name="category" required>
                     <option value="">Select category</option>
-                    @foreach (var label in TimesheetsModel.Categories.Keys) { <option>@label</option> }
+                    @foreach (var label in TimesheetsModel.Categories.Keys) { <option data-kind="@TimesheetsModel.Categories[label]">@label</option> }
                 </select>
             </div>
             <div><label for="description">Task description</label><input id="description" name="description" maxlength="120" required /></div>
             <div><label for="day">Date</label><input type="date" id="day" name="day" value="@dateValue" max="@dateValue" required /></div>
+            <div hidden><label for="ts-start">Start time (IST)</label><input id="ts-start" type="time" name="start" disabled required /></div>
+            <div hidden><label for="ts-end">End time (IST)</label><input id="ts-end" type="time" name="end" disabled required /></div>
             <div><label for="hours">Number of hours</label><input type="number" id="hours" name="hours" min="0" max="24" value="0" required /></div>
             <div><label for="minutes">Number of minutes</label><input type="number" id="minutes" name="minutes" min="0" max="59" value="0" required /></div>
             <div><label for="remarks">Remarks</label><input id="remarks" name="remarks" maxlength="500" /></div>
@@ -55,6 +188,21 @@
         </fieldset>
     </form>
 </section>
+<script>
+(() => {
+    const category = document.getElementById('category');
+    function syncFields() {
+        const timed = ['Meeting', 'Session', 'Training'].includes(category.selectedOptions[0]?.dataset.kind);
+        for (const id of ['ts-start', 'ts-end', 'hours', 'minutes']) {
+            const field = document.getElementById(id);
+            field.disabled = field.parentElement.hidden = timed !== id.startsWith('ts-');
+        }
+    }
+    category.addEventListener('change', syncFields);
+    window.addEventListener('pageshow', syncFields);
+    syncFields();
+})();
+</script>
 @foreach (var group in new[] { (Title: "Drafts", Rows: drafts), (Title: "Approval status · Current week", Rows: week) })
 {
     <section class="ts-card ts-entry-section">
@@ -68,7 +216,12 @@
         @foreach (var e in group.Rows)
         {
             <tr><td>@TimesheetsModel.Local(e.StartUtc).ToString("dd MMM yyyy")</td>
-            <td>@(e.Category ?? e.Kind)</td><td>@(e.Target?.TargetNumber.ToString() ?? e.Description)</td>
+            <td>@(e.Category ?? e.Kind)
+            @if (e.EndUtc.HasValue && e.EndUtc > e.StartUtc)
+            {
+                <div>@TimesheetsModel.Local(e.StartUtc).ToString("HH:mm") – @TimesheetsModel.Local(e.EndUtc.Value).ToString("HH:mm") IST</div>
+            }
+            </td><td>@(e.Target?.TargetNumber.ToString() ?? e.Description)</td>
             <td>@(e.WorkMinutes / 60)h @(e.WorkMinutes % 60)m</td><td>@e.Remarks</td>
             <td><span class="ts-pill">@e.Status</span> @e.ReviewComment
             @if (e.Status == "Draft")
@@ -86,14 +239,6 @@
 }
 @if(Model.CanReview){<div class="ts-card" style="margin-bottom:12px"><div class="ts-title">Approved work reports</div><form method="get" class="ts-form"><input type="hidden" name="handler" value="WorkReport"/><div><label>Employee</label><select name="employeeId"><option value="">All authorized employees</option>@foreach(var u in Model.Employees){<option value="@u.Id">@u.Department?.Name · @u.FullName</option>}</select></div><div><label>Period</label><select id="report-period"><option>Daily</option><option>Weekly</option><option>Monthly</option><option>Custom</option></select></div><div><label>From (IST)</label><input id="report-from" type="date" name="from" value="@today.ToString("yyyy-MM-dd")" required/></div><div><label>To (IST)</label><input id="report-to" type="date" name="to" value="@today.ToString("yyyy-MM-dd")" required/></div><div><label>Activity</label><select name="kind"><option value="">All activities</option><option>Task</option><option>Meeting</option><option>Session</option><option>Training</option></select></div><button class="ts-btn">Download CSV to share</button></form></div>
 <script>(()=>{const p=document.getElementById('report-period'),a=document.getElementById('report-from'),b=document.getElementById('report-to');const today='@today.ToString("yyyy-MM-dd")';function sync(){if(p.value==='Custom')return;let d=new Date(today+'T12:00:00Z');b.value=today;if(p.value==='Weekly')d.setUTCDate(d.getUTCDate()-((d.getUTCDay()+6)%7));if(p.value==='Monthly')d.setUTCDate(1);a.value=d.toISOString().slice(0,10);}p.addEventListener('change',sync);})();</script>}
-@if(Model.IsManager){<div class="ts-card" style="margin-bottom:12px"><div class="ts-title">Admin / Manager · Add meeting or session</div><form method="post" asp-page-handler="Meeting" class="ts-form"><div><label>Employees</label><details id="ts-employee-picker" style="position:relative"><summary id="ts-employee-summary" style="cursor:pointer;border:1px solid #cbd5e1;border-radius:8px;padding:7px">Select employees</summary><div style="position:absolute;z-index:20;min-width:230px;max-height:280px;overflow:auto;background:var(--bs-body-bg,#fff);color:var(--bs-body-color,#172b45);border:1px solid #cbd5e1;border-radius:8px;padding:8px;box-shadow:0 4px 12px #0002">
-@foreach(var group in Model.Employees.GroupBy(u => u.DepartmentId)){
-<div style="border-bottom:1px solid #cbd5e1;padding:4px 0">
-@if(group.Key.HasValue){<label style="display:flex;align-items:center;gap:6px"><input type="checkbox" class="ts-department-check" data-department="@group.Key" style="width:auto"/> Entire Department — @group.First().Department?.Name</label>}
-else {<label>No department</label>}
-@foreach(var u in group){<label style="display:flex;align-items:center;gap:6px;font-weight:400"><input type="checkbox" name="userIds" value="@u.Id" data-department="@group.Key" style="width:auto"/> @u.FullName</label>}
-</div>}
-<button type="button" class="ts-btn" id="ts-employee-apply">Apply</button></div></details></div><div><label>Type</label><select name="kind"><option>Meeting</option><option>Training</option><option>Session</option></select></div><div><label>Date</label><input type="date" name="day" value="@DateTime.Today.ToString("yyyy-MM-dd")" required/></div><div><label>Start</label><input type="time" name="start" value="11:00" required/></div><div><label>End</label><input type="time" name="end" value="12:00" required/></div><div><label>Description</label><input name="description" maxlength="120" placeholder="Purpose / agenda"/></div><button class="ts-btn">Add session</button></form><p class="ts-muted" style="margin-top:8px">Admin/Manager may record sessions for employees. Entries require review. Entries must not overlap existing time records.</p></div>}
 <div class="ts-form" style="margin-bottom:12px"><div><label>Filter recorded activity</label><select id="list-kind"><option value="">All activities</option><option>Task</option><option>Meeting</option><option>Session</option><option>Training</option></select></div></div>
 @foreach (var isTask in new[] { true, false })
 {
@@ -122,7 +267,7 @@ else {<label>No department</label>}
             {
                 <tr data-kind="@e.Kind"><td>@e.User.FullName</td>
                 <td>@TimesheetsModel.Local(e.StartUtc).ToString("dd MMM yyyy")
-                @if (e.Category == null && e.EndUtc.HasValue)
+                @if (e.EndUtc.HasValue && e.EndUtc > e.StartUtc)
                 {
                     <div>@TimesheetsModel.Local(e.StartUtc).ToString("HH:mm") – @TimesheetsModel.Local(e.EndUtc.Value).ToString("HH:mm")</div>
                 }
@@ -131,33 +276,12 @@ else {<label>No department</label>}
                 @if (e.Target is { } target) { <span class="ts-pill">@TaskWorkflow.TargetStatus(target)</span> }
                 </td><td>@(e.WorkMinutes / 60)h @(e.WorkMinutes % 60)m</td><td>@e.Remarks</td>
                 <td><span class="ts-pill">@e.Status</span>
-                @if(Model.CanReviewEntry(e)){<form method="post" asp-page-handler="Review"><input type="hidden" name="entryId" value="@e.Id"/><input name="comment" maxlength="500" placeholder="Review comment"/><button class="ts-btn ok" name="approve" value="true">Approve</button> <button class="ts-btn warn" name="approve" value="false">Reject</button></form>} @if(!string.IsNullOrEmpty(e.ReviewComment)){<div class="ts-muted">@e.ReviewComment</div>}</td></tr>
+                @if(!string.IsNullOrEmpty(e.ReviewComment)){<div class="ts-muted">@e.ReviewComment</div>}</td></tr>
             }</tbody></table></div>
         }
     </section>
 }
 
 </div>
-
-@if(Model.IsManager){
-<script>
-(() => {
- const picker = document.getElementById('ts-employee-picker');
- const employees = [...picker.querySelectorAll('input[name="userIds"]')];
- const departments = [...picker.querySelectorAll('.ts-department-check')];
- const members = d => employees.filter(e => e.dataset.department === d.dataset.department);
- function refresh(){
-  const count = employees.filter(e => e.checked).length;
-  document.getElementById('ts-employee-summary').textContent = count ? `${count} employee(s) selected` : 'Select employees';
-  departments.forEach(d => { const m = members(d); const n = m.filter(e => e.checked).length; d.checked = n === m.length; d.indeterminate = n > 0 && n < m.length; });
- }
- departments.forEach(d => d.addEventListener('change', () => { members(d).forEach(e => e.checked = d.checked); refresh(); }));
- employees.forEach(e => e.addEventListener('change', refresh));
- document.getElementById('ts-employee-apply').addEventListener('click', () => picker.open = false);
- picker.closest('form').addEventListener('submit', e => { if (!employees.some(x => x.checked)) { e.preventDefault(); picker.open = true; alert('Select at least one employee.'); } });
- refresh();
-})();
-</script>
-}
 
 <script>document.getElementById("list-kind").addEventListener("change",function(){document.querySelectorAll("tr[data-kind]").forEach(r=>r.hidden=!!this.value&&r.dataset.kind!==this.value);});</script>

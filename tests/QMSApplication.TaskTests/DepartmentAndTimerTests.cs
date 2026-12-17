@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Mvc.ViewFeatures;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 using Microsoft.Data.Sqlite;
@@ -187,6 +188,7 @@ public class DepartmentAndTimerTests
         var http = new DefaultHttpContext();
         http.Items[typeof(AccessService)] = manager;
         var page = new MyTeamModel(db, setup) { PageContext = new PageContext { HttpContext = http } };
+        page.TempData = new TempDataDictionary(http, new TestNotices());
         await page.OnGetAsync();
         Assert.False(page.CanSetLeadership(team.Id));
         Assert.False(page.CanManagePeople(team.Id));
@@ -198,11 +200,100 @@ public class DepartmentAndTimerTests
         Assert.Null(await setup.MoveMember(manager.Username, candidate.Id, otherTeam.Id, null, null));
     }
 
+    private sealed class TestNotices : ITempDataProvider
+    {
+        public IDictionary<string, object> LoadTempData(HttpContext context) => new Dictionary<string, object>();
+        public void SaveTempData(HttpContext context, IDictionary<string, object> values) { }
+    }
+
+    [Theory]
+    [InlineData("User", "Work execution", true, "Manager")]
+    [InlineData("Team Lead", "Session", false, "Admin")]
+    [InlineData("User", "Meetings internal", false, "Manager")]
+    [InlineData("Team Lead", "Project trainings", true, "Manager")]
+    public async Task TimesheetReviewScope(string role, string category, bool approve, string reviewerRole)
+    {
+        await using var fixture = await Fixture.Open();
+        var db = fixture.Db;
+        var employee = User("employee", role);
+        var manager = User("manager", "Manager");
+        var outsider = User("outside", "Manager");
+        var admin = User("admin", "Admin");
+        employee.Department = manager.Department = new Department { Name = "Local", NormalizedName = "LOCAL" };
+        outsider.Department = new Department { Name = "Remote", NormalizedName = "REMOTE" };
+        db.AddRange(employee, manager, outsider, admin);
+        await db.SaveChangesAsync();
+        var page = await Timesheets(db, employee);
+        await page.OnPostRecordAsync(category, "Example", page.Today, 1, 15, "Details", "Save", "10:00", "11:15");
+        var entry = await db.TimeEntries.SingleAsync();
+        Assert.Equal(75, entry.WorkMinutes);
+        Assert.Equal("Draft", entry.Status);
+        Assert.Empty((await Timesheets(db, manager)).Entries);
+        await page.OnPostSubmitAsync(entry.Id);
+        Assert.Equal("Submitted", entry.Status);
+        await page.OnPostReviewAsync(entry.Id, true, null);
+        var remote = await Timesheets(db, outsider);
+        Assert.Empty(remote.Entries);
+        await remote.OnPostReviewAsync(entry.Id, true, null);
+        Assert.Equal("Submitted", entry.Status);
+        var reviewer = reviewerRole == "Admin" ? admin : manager;
+        var reviewPage = await Timesheets(db, reviewer);
+        Assert.True(reviewPage.CanReviewEntry(reviewPage.Entries.Single()));
+        await reviewPage.OnPostReviewAsync(entry.Id, approve, "Checked");
+        await (await Timesheets(db, admin)).OnPostReviewAsync(entry.Id, !approve, "Duplicate");
+        var saved = await db.TimeEntries.AsNoTracking().SingleAsync();
+        Assert.Equal(approve ? "Approved" : "Rejected", saved.Status);
+        Assert.Equal(reviewer.Id, saved.ReviewedById);
+        Assert.Equal("Checked", saved.ReviewComment);
+    }
+
+    [Fact]
+    public async Task DepartmentBatchAndPreviousWeekReview()
+    {
+        await using var fixture = await Fixture.Open();
+        var db = fixture.Db;
+        var manager = User("manager","Manager");
+        var admin = User("admin","Admin");
+        var employee = User("employee");
+        var lead = User("lead","Team Lead");
+        var outside = User("outside");
+        var dept = new Department { Name = "Labelling", NormalizedName = "LABELLING" };
+        manager.Department = lead.Department = employee.Department = dept;
+        outside.Department = new Department { Name = "Other", NormalizedName = "OTHER" };
+        db.AddRange(manager, admin, employee, lead, outside);
+        await db.SaveChangesAsync();
+        var page = await Timesheets(db, manager);
+        var day = page.Monday.AddDays(-3);
+        async Task Add(TimesheetsModel model, long? department, params long[] ids)
+        {
+            await model.OnPostMeetingAsync(department, ids, "Session", "Review", day, "10:00", "10:30", null);
+        }
+        var adminPage = await Timesheets(db, admin);
+        await Add(page, dept.Id, employee.Id, outside.Id);
+        await Add(page, outside.DepartmentId, outside.Id);
+        await Add(adminPage, null, outside.Id);
+        await Add(await Timesheets(db, lead), dept.Id, employee.Id);
+        Assert.Empty(await db.TimeEntries.ToListAsync());
+        await Add(page, dept.Id, employee.Id, employee.Id, lead.Id);
+        await Add(adminPage, outside.DepartmentId, outside.Id);
+        await Add(page, dept.Id, employee.Id);
+        Assert.Equal(3, await db.TimeEntries.CountAsync());
+        Assert.True((await Timesheets(db, employee)).Locked);
+        var queue = await Timesheets(db, manager);
+        var blocked = queue.Entries.Where(queue.CanReviewEntry).Where(queue.BlocksEntry).ToList();
+        Assert.Equal(2, blocked.Count);
+        var item = blocked.Single(e => e.UserId == employee.Id);
+        await queue.OnPostReviewAsync(item.Id, true, null);
+        Assert.False((await Timesheets(db, employee)).Locked);
+        Assert.True((await Timesheets(db, lead)).Locked);
+    }
+
     private static async Task<TimesheetsModel> Timesheets(QMSPortalDbContext db, PortalUser actor)
     {
         var http = new DefaultHttpContext();
         http.Items[typeof(AccessService)] = actor;
         var page = new TimesheetsModel(db) { PageContext = new PageContext { HttpContext = http } };
+        page.TempData = new TempDataDictionary(http, new TestNotices());
         await page.OnGetAsync();
         return page;
     }
