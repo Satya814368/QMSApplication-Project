@@ -34,6 +34,8 @@ namespace QMSApplication.Pages
             Results = await access.Records(actor)
                 .AsNoTracking()
                 .Where(x =>
+                    x.RecordID.Contains(Query) ||
+
                     (x.MilestoneName != null &&
                      x.MilestoneName.Contains(Query)) ||
 

@@ -15,7 +15,7 @@
         <input type="text"
                name="Query"
                value="@Model.Query"
-               placeholder="Search Milestone, Deliverable, Assigned To or Status"
+               placeholder="Search Record ID, Milestone, Deliverable, Assigned To or Status"
                style="width:400px;
         padding:10px;
         border:1px solid #ccc;
@@ -112,7 +112,7 @@
 
                             <td style="border:1px solid #ddd; padding:10px;">
 
-                                <a href="/MDView?id=@record.Id"
+                                <a asp-page="/MDView" asp-route-id="@record.RecordID"
                                    style="color:#123a72;
                                     font-weight:bold;
                                     text-decoration:none;">
