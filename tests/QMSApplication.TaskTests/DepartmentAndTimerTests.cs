@@ -113,6 +113,70 @@ public class DepartmentAndTimerTests
         Assert.Equal(2, await db.TeamAuditEvents.CountAsync(e => e.Action == "Team deleted"));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task UnassignMemberClearsOnlyTheMatchingDepartmentAndKeepsWork(bool hasDifferentDepartment)
+    {
+        await using var fixture = await Fixture.Open();
+        var db = fixture.Db;
+        var admin = User("admin", "Admin");
+        var worker = User("worker");
+        var team = new Team { Name = "FSW", NormalizedName = "FSW",
+            Department = new Department { Name = "FSW", NormalizedName = "FSW" } };
+        worker.Department = hasDifferentDepartment
+            ? new Department { Name = "Other", NormalizedName = "OTHER" }
+            : team.Department;
+        db.AddRange(admin, new TeamMembership { Team = team, User = worker });
+        await db.SaveChangesAsync();
+        var work = new MDEntity { RecordID = "FSW-1", TeamId = team.Id, AssignedTo = worker.Username };
+        db.MDRecords.Add(work);
+        await db.SaveChangesAsync();
+        var stamp = worker.SecurityStamp;
+        var version = worker.Version;
+        long? expectedDepartment = hasDifferentDepartment ? worker.DepartmentId : null;
+
+        Assert.Null(await new TeamSetupService(db).RemoveMember(admin.Username, worker.Id, team.Id, "Unassign"));
+        Assert.False(await db.TeamMemberships.AnyAsync());
+        var account = await db.PortalUsers.AsNoTracking().SingleAsync(u => u.Id == worker.Id);
+        Assert.Equal(expectedDepartment, account.DepartmentId);
+        Assert.Equal(hasDifferentDepartment, account.SecurityStamp == stamp);
+        Assert.Equal(hasDifferentDepartment, account.Version == version);
+        var savedWork = await db.MDRecords.AsNoTracking().SingleAsync();
+        Assert.Equal(work.TeamId, savedWork.TeamId);
+        Assert.Equal(worker.Username, savedWork.AssignedTo);
+        Assert.True(await db.TeamAuditEvents.AnyAsync(e => e.Action == "Member unassigned"));
+    }
+
+    [Fact]
+    public async Task TeamDepartmentChangesSyncTheRosterAndManagerAffiliationStaysIndependent()
+    {
+        await using var fixture = await Fixture.Open();
+        var db = fixture.Db;
+        var admin = User("admin", "Admin");
+        var manager = User("manager", "Manager");
+        var member = User("member");
+        var lead = User("lead", "Team Lead");
+        var original = new Department { Name = "Original", NormalizedName = "ORIGINAL" };
+        var destination = new Department { Name = "New", NormalizedName = "NEW" };
+        var team = new Team { Name = "Team", NormalizedName = "TEAM", LeadUser = lead, Department = original };
+        manager.Department = member.Department = lead.Department = original;
+        db.AddRange(admin, destination, new TeamMembership { Team = team, User = member },
+            new TeamManager { Team = team, User = manager });
+        await db.SaveChangesAsync();
+        var setup = new TeamSetupService(db);
+
+        Assert.Null(await setup.SetDepartment(admin.Username, team.Id, destination.Id, team.Version));
+        Assert.Equal(destination.Id, member.DepartmentId);
+        Assert.Equal(destination.Id, lead.DepartmentId);
+        Assert.Null(await setup.SetLead(admin.Username, team.Id, null, team.Version));
+        Assert.Null(lead.DepartmentId);
+        Assert.Equal("Team Lead", lead.Role);
+        Assert.Null(await setup.DeleteTeam(admin.Username, team.Id, team.Version, team.Name, "Retire team"));
+        Assert.Null((await db.PortalUsers.AsNoTracking().SingleAsync(u => u.Id == member.Id)).DepartmentId);
+        Assert.Equal(original.Id, (await db.PortalUsers.AsNoTracking().SingleAsync(u => u.Id == manager.Id)).DepartmentId);
+    }
+
     [Fact]
     public async Task TeamDeletionKeepsTeamsWithDeliverables()
     {
@@ -167,7 +231,7 @@ public class DepartmentAndTimerTests
         var worker = User("worker");
         var candidate = User("candidate");
         var department = new Department { Name = "Example", NormalizedName = "EXAMPLE" };
-        manager.Department = department;
+        manager.Department = lead.Department = worker.Department = candidate.Department = department;
         manager.ManagerDepartmentScope = true;
         var team = new Team { Name = "Former team", NormalizedName = "FORMER TEAM", Department = department };
         var otherTeam = new Team { Name = "Retained team", NormalizedName = "RETAINED TEAM", Department = department };
@@ -198,6 +262,67 @@ public class DepartmentAndTimerTests
         Assert.Equal(team.Id, (await db.TeamMemberships.SingleAsync()).TeamId);
         Assert.Equal("Example", (await new ProfileService(db).Load(manager)).Department);
         Assert.Null(await setup.MoveMember(manager.Username, candidate.Id, otherTeam.Id, null, null));
+    }
+
+    [Fact]
+    public async Task ManagerRosterAndTeamChangesRequireAnAdminAssignedDepartment()
+    {
+        await using var fixture = await Fixture.Open();
+        var db = fixture.Db;
+        var manager = User("manager", "Manager");
+        var noDepartmentManager = User("unassigned-manager", "Manager");
+        var local = User("local");
+        var remote = User("remote");
+        var remoteRosterMember = User("remote-roster-member");
+        var unassigned = User("unassigned");
+        var lead = User("local-lead", "Team Lead");
+        var unassignedLead = User("unassigned-lead", "Team Lead");
+        var department = new Department { Name = "Labelling", NormalizedName = "LABELLING" };
+        var other = new Department { Name = "FSW", NormalizedName = "FSW" };
+        manager.Department = local.Department = lead.Department = department;
+        remote.Department = remoteRosterMember.Department = other;
+        var own = new Team { Name = "Local team", NormalizedName = "LOCAL TEAM", Department = department };
+        var foreign = new Team { Name = "Remote team", NormalizedName = "REMOTE TEAM", Department = other };
+        var unassignedForeignTeam = new Team { Name = "Other FSW team", NormalizedName = "OTHER FSW TEAM", Department = other };
+        db.AddRange(local, remote, unassigned, lead, unassignedLead, unassignedForeignTeam,
+            new TeamMembership { Team = foreign, User = remoteRosterMember },
+            new TeamManager { Team = own, User = manager },
+            new TeamManager { Team = foreign, User = manager },
+            new TeamManager { Team = own, User = noDepartmentManager },
+            new TeamMembership { Team = own, User = remote });
+        await db.SaveChangesAsync();
+        var setup = new TeamSetupService(db);
+        var http = new DefaultHttpContext();
+        http.Items[typeof(AccessService)] = manager;
+        var page = new MyTeamModel(db, setup) { PageContext = new PageContext { HttpContext = http } };
+        await page.OnGetAsync();
+        Assert.Equal(new[] { "Labelling", "FSW" }, page.DepartmentAffiliations);
+        Assert.Equal((await new ProfileService(db).Load(manager)).DepartmentAffiliations.ToArray(),
+            page.DepartmentAffiliations.ToArray());
+        Assert.Equal(new[] { own.Id, foreign.Id }.OrderBy(id => id), page.Teams.Select(t => t.Id).OrderBy(id => id));
+        Assert.False(page.CanManagePeople(foreign.Id));
+        Assert.Contains(page.Users, u => u.Id == local.Id);
+        Assert.DoesNotContain(page.Users, u => u.Id == unassigned.Id || u.Id == remote.Id);
+        Assert.Empty(page.TeamMembers[own.Id]);
+        Assert.Equal(remoteRosterMember.Id, Assert.Single(page.TeamMembers[foreign.Id]).Id);
+        Assert.False(page.CanMoveTo(local, null, foreign));
+        Assert.Empty(await setup.VisiblePeople(noDepartmentManager).ToListAsync());
+
+        Assert.NotNull(await setup.MoveMember(manager.Username, unassigned.Id, own.Id, null, null));
+        Assert.NotNull(await setup.MoveMember(manager.Username, local.Id, foreign.Id, null, "Cross department"));
+        Assert.NotNull(await setup.RemoveMember(manager.Username, remote.Id, own.Id, "Wrong department"));
+        Assert.NotNull(await setup.SetLead(manager.Username, own.Id, unassignedLead.Id, own.Version));
+        Assert.Null(await setup.MoveMember(manager.Username, local.Id, own.Id, null, null));
+        Assert.Null(await setup.RemoveMember(manager.Username, local.Id, own.Id, "Unassign"));
+        Assert.Null(await setup.SetLead(manager.Username, own.Id, lead.Id, own.Version));
+        Assert.Null(await setup.SetLead(manager.Username, own.Id, null, own.Version));
+        Assert.Null(await setup.MoveMember(manager.Username, local.Id, own.Id, null, null));
+        Assert.Null(await setup.SetLead(manager.Username, own.Id, lead.Id, own.Version));
+        Assert.Null(await setup.DeleteTeam(manager.Username, own.Id, own.Version, own.Name, "Retire"));
+        Assert.Equal(department.Id, (await db.PortalUsers.AsNoTracking().SingleAsync(u => u.Id == local.Id)).DepartmentId);
+        Assert.Equal(department.Id, (await db.PortalUsers.AsNoTracking().SingleAsync(u => u.Id == lead.Id)).DepartmentId);
+        Assert.Null((await db.PortalUsers.AsNoTracking().SingleAsync(u => u.Id == unassigned.Id)).DepartmentId);
+        Assert.Null((await db.PortalUsers.AsNoTracking().SingleAsync(u => u.Id == unassignedLead.Id)).DepartmentId);
     }
 
     private sealed class TestNotices : ITempDataProvider
@@ -245,6 +370,15 @@ public class DepartmentAndTimerTests
         Assert.Equal(approve ? "Approved" : "Rejected", saved.Status);
         Assert.Equal(reviewer.Id, saved.ReviewedById);
         Assert.Equal("Checked", saved.ReviewComment);
+
+        var decision = saved.Status;
+        await (await Timesheets(db, outsider)).OnPostReviewAsync(entry.Id, !approve, "Out of scope", decision);
+        await (await Timesheets(db, reviewer)).OnPostReviewAsync(entry.Id, !approve, "", decision);
+        Assert.Equal(decision, (await db.TimeEntries.AsNoTracking().SingleAsync()).Status);
+        await (await Timesheets(db, reviewer)).OnPostReviewAsync(entry.Id, !approve, "Corrected after review", decision);
+        Assert.Equal(approve ? "Rejected" : "Approved", (await db.TimeEntries.AsNoTracking().SingleAsync()).Status);
+        Assert.Contains(await db.TimeEntryAudits.ToListAsync(), audit => audit.Action == "Change decision" &&
+            audit.ActorId == reviewer.Id && audit.Details.Contains("Corrected after review"));
     }
 
     [Fact]
@@ -286,6 +420,89 @@ public class DepartmentAndTimerTests
         await queue.OnPostReviewAsync(item.Id, true, null);
         Assert.False((await Timesheets(db, employee)).Locked);
         Assert.True((await Timesheets(db, lead)).Locked);
+    }
+
+    [Fact]
+    public async Task TransferUpdatesCurrentDepartmentAndTeamForMembersAndLeads()
+    {
+        await using var fixture = await Fixture.Open();
+        var db = fixture.Db;
+        var admin = User("admin", "Admin");
+        var manager = User("manager", "Manager");
+        var outsideManager = User("outside", "Manager");
+        var worker = User("worker");
+        var lead = User("lead", "Team Lead");
+        var original = new Department { Name = "Original", NormalizedName = "ORIGINAL" };
+        var destination = new Department { Name = "Destination", NormalizedName = "DESTINATION" };
+        worker.Department = lead.Department = manager.Department = original;
+        outsideManager.Department = destination;
+        var a = new Team { Name = "A", NormalizedName = "A", Department = original, LeadUser = lead };
+        var b = new Team { Name = "B", NormalizedName = "B", Department = destination };
+        var history = new MDEntity { RecordID = "TRANSFER-1", Team = a };
+        db.AddRange(admin, history, new TeamMembership { User = worker, Team = a },
+            new TeamManager { User = manager, Team = a }, new TeamManager { User = manager, Team = b },
+            new TeamManager { User = outsideManager, Team = b });
+        await db.SaveChangesAsync();
+        var setup = new TeamSetupService(db);
+        Assert.NotNull(await setup.MoveMember(outsideManager.Username, worker.Id, b.Id, a.Id, "Transfer"));
+        Assert.NotNull(await setup.SetLead(outsideManager.Username, b.Id, lead.Id, b.Version, "Transfer"));
+        Assert.NotNull(await setup.MoveMember(manager.Username, worker.Id, b.Id, a.Id, "Transfer"));
+        Assert.NotNull(await setup.SetLead(manager.Username, b.Id, lead.Id, b.Version, "Transfer"));
+        Assert.Null(await setup.MoveMember(admin.Username, worker.Id, b.Id, a.Id, "Transfer"));
+        Assert.Null(await setup.SetLead(admin.Username, b.Id, lead.Id, b.Version, "Transfer"));
+        Assert.Null((await db.Teams.AsNoTracking().SingleAsync(t => t.Id == a.Id)).LeadUserId);
+        Assert.Equal(lead.Id, (await db.Teams.AsNoTracking().SingleAsync(t => t.Id == b.Id)).LeadUserId);
+        Assert.Equal(destination.Id, (await db.PortalUsers.AsNoTracking().SingleAsync(u => u.Id == lead.Id)).DepartmentId);
+        Assert.Equal(destination.Id, (await db.PortalUsers.AsNoTracking().SingleAsync(u => u.Id == worker.Id)).DepartmentId);
+        Assert.Equal(b.Id, (await db.TeamMemberships.AsNoTracking().SingleAsync(m => m.UserId == worker.Id)).TeamId);
+        Assert.Equal(a.Id, (await db.MDRecords.AsNoTracking().SingleAsync()).TeamId);
+
+        var accounts = new AccountService(db);
+        Assert.Null(await accounts.Change(admin.Username, worker.Id, worker.Version, "User", true, true, original.Id, false, "Return"));
+        Assert.Null(await accounts.Change(admin.Username, lead.Id, lead.Version, "Team Lead", true, true, original.Id, false, "Return"));
+        Assert.Equal(a.Id, (await db.TeamMemberships.AsNoTracking().SingleAsync(m => m.UserId == worker.Id)).TeamId);
+        Assert.Equal(lead.Id, (await db.Teams.AsNoTracking().SingleAsync(t => t.Id == a.Id)).LeadUserId);
+        Assert.Null((await db.Teams.AsNoTracking().SingleAsync(t => t.Id == b.Id)).LeadUserId);
+    }
+
+    [Fact]
+    public async Task OlderWeekendPendingLocksNewTimeButCurrentWeekDoesNot()
+    {
+        await using var fixture = await Fixture.Open();
+        var db = fixture.Db;
+        var employee = User("employee");
+        var admin = User("admin", "Admin");
+        db.AddRange(employee, admin);
+        await db.SaveChangesAsync();
+        var page = await Timesheets(db, employee);
+        var current = new TimeEntry { UserId = employee.Id, Status = "Submitted",
+            StartUtc = DateTime.SpecifyKind(page.Monday, DateTimeKind.Utc),
+            EndUtc = DateTime.SpecifyKind(page.Monday, DateTimeKind.Utc), WorkMinutes = 45 };
+        var older = new TimeEntry { UserId = employee.Id, Status = "Submitted",
+            StartUtc = DateTime.SpecifyKind(page.Monday.AddDays(-8), DateTimeKind.Utc),
+            EndUtc = DateTime.SpecifyKind(page.Monday.AddDays(-8), DateTimeKind.Utc), WorkMinutes = 45 };
+        db.TimeEntries.Add(current);
+        await db.SaveChangesAsync();
+        Assert.False((await Timesheets(db, employee)).Locked);
+        db.TimeEntries.Add(older);
+        await db.SaveChangesAsync();
+        page = await Timesheets(db, employee);
+        Assert.True(page.Locked);
+        await page.OnPostRecordAsync("Work execution", "Blocked", page.Today, 1, 0, null, "Save");
+        Assert.Equal(2, await db.TimeEntries.CountAsync());
+        await (await Timesheets(db, admin)).OnPostReviewAsync(older.Id, false, null);
+        Assert.False((await Timesheets(db, employee)).Locked);
+    }
+
+    [Fact]
+    public void FixedWorkWeekUsesMondayAndFridayOrSunday()
+    {
+        var monday = new DateTime(2026, 12, 14);
+        Assert.Equal(monday, TimesheetsModel.WeekStart(monday.AddDays(6)));
+        Assert.Equal(monday.AddDays(7), TimesheetsModel.WeekStart(monday.AddDays(7)));
+        Assert.Equal(monday.AddDays(4), TimesheetsModel.WeekEnd(monday, Array.Empty<TimeEntry>()));
+        var saturday = new TimeEntry { StartUtc = DateTime.SpecifyKind(monday.AddDays(5), DateTimeKind.Utc) };
+        Assert.Equal(monday.AddDays(6), TimesheetsModel.WeekEnd(monday, new[] { saturday }));
     }
 
     private static async Task<TimesheetsModel> Timesheets(QMSPortalDbContext db, PortalUser actor)

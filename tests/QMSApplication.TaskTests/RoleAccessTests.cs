@@ -249,7 +249,7 @@ public class RoleAccessTests
     }
 
     [Fact]
-    public async Task TeamDirectoryIncludesUnassignedAndOtherTeamMembersAndLeadCanTransfer()
+    public async Task TeamDirectoryDoesNotAllowTeamLeadToTransferAcrossDepartments()
     {
         await using var f = await Fixture.Create();
         var page = f.Page(new MyTeamModel(f.Db, new TeamSetupService(f.Db)), f.User("lead"));
@@ -259,7 +259,7 @@ public class RoleAccessTests
         var team = Assert.Single(page.Teams);
         var other = f.User("other");
         var original = await f.Db.TeamMemberships.SingleAsync(x => x.UserId == other.Id);
-        Assert.Null(await new TeamSetupService(f.Db).MoveMember("lead", other.Id, team.Id, original.TeamId, "Load balance"));
+        Assert.NotNull(await new TeamSetupService(f.Db).MoveMember("lead", other.Id, team.Id, original.TeamId, "Load balance"));
         Assert.NotNull(await new TeamSetupService(f.Db).MoveMember("lead", other.Id, team.Id, null, "stale"));
     }
 

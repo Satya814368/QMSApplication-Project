@@ -16,11 +16,12 @@ public class TimesheetsModel : PageModel
     public List<TimeEntry> Entries { get; private set; } = new();
     public List<PortalUser> Employees { get; private set; } = new();
     public bool CanReviewEntry(TimeEntry entry) => CanReview && entry.UserId != actor.Id &&
-        IsPending(entry) && (RoleName == "Admin" || Employees.Any(u => u.Id == entry.UserId));
+        entry.EndUtc.HasValue && entry.Status is ("Submitted" or "Approved" or "Rejected") &&
+        (RoleName == "Admin" || Employees.Any(u => u.Id == entry.UserId));
     public static bool IsPending(TimeEntry e) => e.EndUtc.HasValue && e.Status == "Submitted";
     public bool BlocksEntry(TimeEntry e) => IsPending(e) &&
         TeamSetupService.Role(e.User.Role) is ("User" or "Team Lead") &&
-        Local(e.StartUtc).Date >= Monday.AddDays(-7) && Local(e.StartUtc).Date < Monday;
+        WeekStart(Local(e.StartUtc)) < Monday;
     [BindProperty(SupportsGet = true)]
     public long? SelectedDepartment { get; set; }
     public long? EntryDepartment => RoleName == "Manager" ? actor.DepartmentId : SelectedDepartment;
@@ -105,10 +106,27 @@ public class TimesheetsModel : PageModel
         ["Leave-casual"]="Task", ["Leave-sick"]="Task", ["Leave-maternity"]="Task"
     };
     public DateTime Today { get; } = Local(DateTime.UtcNow).Date;
-    public DateTime Monday => Today.AddDays(-(((int)Today.DayOfWeek + 6) % 7));
+    public static DateTime WeekStart(DateTime localDate) =>
+        localDate.Date.AddDays(-(((int)localDate.DayOfWeek + 6) % 7));
+
+    public DateTime Monday => WeekStart(Today);
+    public static DateTime WeekEnd(DateTime monday, IEnumerable<TimeEntry> entries) =>
+        monday.AddDays(entries.Any(e => {
+            var day = Local(e.StartUtc).Date;
+            return day >= monday.AddDays(5) && day < monday.AddDays(7);
+        }) ? 6 : 4);
+    public DateTime CurrentWorkWeekEnd => WeekEnd(Monday, Mine.Where(e => e.Status != "Draft"));
+    public DateTime ReportWeekEnd => WeekEnd(Monday, Entries);
+    public DateTime ReportWeekEndFor(long userId) => WeekEnd(Monday, Entries.Where(e => e.UserId == userId));
     public IEnumerable<TimeEntry> Mine => Entries.Where(e => e.UserId == MyId);
     public bool Locked => !IsManager && Mine.Any(BlocksEntry);
-    public const string LockMessage = "Previous week’s timesheets are still awaiting approval. You can enter time once your manager or Admin approves or rejects all pending entries.";
+    public const string LockMessage = "An earlier workweek has timesheets awaiting approval. You can enter new time once your Manager or Admin reviews those entries.";
+    private Task<bool> HasPendingEarlierWeekAsync()
+    {
+        var cutoffUtc = TimeZoneInfo.ConvertTimeToUtc(Monday, IndiaZone);
+        return db.TimeEntries.AnyAsync(e => e.UserId == actor.Id && e.EndUtc.HasValue &&
+            e.Status == "Submitted" && e.StartUtc < cutoffUtc);
+    }
     public int TodayMinutes(string kind) => Mine.Where(e => Local(e.StartUtc).Date == Today &&
         e.Status != "Rejected" && (e.Kind == "Task") == (kind == "Task")).Sum(e => e.WorkMinutes ?? 0);
 
@@ -147,7 +165,8 @@ public class TimesheetsModel : PageModel
         var entry = new TimeEntry { UserId = MyId, CreatedById = MyId, CreatedUtc = DateTime.UtcNow,
             Category = category, Kind = kind, Description = description.Trim(), Remarks = remarks?.Trim(),
             StartUtc = date, EndUtc = finish, WorkMinutes = duration, Status = actionType == "Save" ? "Draft" : "Submitted" };
-        await using var tx = await db.Database.BeginTransactionAsync();
+        await using var tx = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable);
+        if (!IsManager && await HasPendingEarlierWeekAsync()) return LockMessage;
         db.TimeEntries.Add(entry);
         await db.SaveChangesAsync();
         Audit(entry, actionType, category);
@@ -210,19 +229,41 @@ public class TimesheetsModel : PageModel
 
     public Task<IActionResult> OnPostSubmitAsync(long entryId) => Update(async () =>
     {
-        if (Locked) return LockMessage;
         var e = await db.TimeEntries.SingleOrDefaultAsync(x => x.Id == entryId && x.UserId == actor.Id && x.EndUtc != null && x.Status == "Draft");
         if (e == null) return "Only completed draft entries can be submitted.";
         e.Status = "Submitted"; Audit(e, "Submit"); await db.SaveChangesAsync(); return null;
     });
-    public Task<IActionResult> OnPostReviewAsync(long entryId, bool? approve, string? comment) => Update(async () =>
+    public Task<IActionResult> OnPostReviewAsync(long entryId, bool? approve, string? comment, string? expectedStatus = null) => Update(async () =>
     {
         if (!CanReview) return "You do not have approval permission.";
         if (!ModelState.IsValid || approve == null || comment?.Length > 500)
             return "Select Approve or Reject and keep comments within 500 characters.";
-        var e = await VisibleEntries().SingleOrDefaultAsync(x => x.Id == entryId && x.UserId != actor.Id && x.Status == "Submitted" && x.EndUtc != null);
-        if (e == null || !CanReviewEntry(e)) return "Timesheet not available for approval.";
-        e.Status = approve.Value ? "Approved" : "Rejected"; e.ReviewedUtc = DateTime.UtcNow; e.ReviewedById = actor.Id; e.ReviewComment = (comment ?? "")[..Math.Min((comment ?? "").Length, 500)];
-        Audit(e, approve.Value ? "Approve" : "Reject", e.ReviewComment); await db.SaveChangesAsync(); return null;
+        await using var tx = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable);
+        var e = await VisibleEntries().SingleOrDefaultAsync(x => x.Id == entryId && x.UserId != actor.Id && x.EndUtc != null);
+        if (e == null || !CanReviewEntry(e)) return "Timesheet not available for review.";
+        if (RoleName == "Manager" && !await ScopedUsers().AnyAsync(u => u.Id == e.UserId))
+            return "Timesheet not available for review.";
+        var before = e.Status;
+        var after = approve.Value ? "Approved" : "Rejected";
+        if (before != (expectedStatus ?? "Submitted")) return "The decision changed. Refresh and try again.";
+        if (before == after) return "This timesheet already has that decision.";
+        if (before != "Submitted" && string.IsNullOrWhiteSpace(comment)) return "Enter a reason to change a decision.";
+        if (before == "Rejected" && after == "Approved" && e.EndUtc > e.StartUtc &&
+            await db.TimeEntries.AnyAsync(other => other.UserId == e.UserId && other.Id != e.Id &&
+                other.Status != "Rejected" && other.EndUtc > other.StartUtc &&
+                other.StartUtc < e.EndUtc && other.EndUtc > e.StartUtc))
+            return "This entry overlaps another time entry. Resolve the overlap before approving it.";
+        var details = System.Text.Json.JsonSerializer.Serialize(new {
+            Before = before, After = after, PreviousReviewerId = e.ReviewedById, PreviousReviewedUtc = e.ReviewedUtc,
+            PreviousComment = e.ReviewComment, Reason = comment?.Trim()
+        });
+        // Keep full notes in the entry; the audit column is limited to 1000 characters.
+        var auditDetails = details.Length <= 1000 ? details :
+            $"{before} → {after}. Previous reviewer: {e.ReviewedById}; reviewed UTC: {e.ReviewedUtc:O}. Reason: {comment?.Trim()}";
+        e.Status = after; e.ReviewedUtc = DateTime.UtcNow; e.ReviewedById = actor.Id; e.ReviewComment = comment?.Trim();
+        Audit(e, before == "Submitted" ? (approve.Value ? "Approve" : "Reject") : "Change decision", auditDetails);
+        await db.SaveChangesAsync();
+        await tx.CommitAsync();
+        return null;
     });
 }

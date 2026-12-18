@@ -23,7 +23,7 @@
 @if (!string.IsNullOrEmpty(Model.Notice)){<div class="alert alert-info">@Model.Notice</div>}
 @if (Model.CanReview)
 {
-    var pending = Model.Entries.Where(Model.CanReviewEntry).OrderByDescending(Model.BlocksEntry).ThenBy(x => x.StartUtc).ThenBy(x => x.Id).ToList();
+    var pending = Model.Entries.Where(e => Model.CanReviewEntry(e) && TimesheetsModel.IsPending(e)).OrderByDescending(Model.BlocksEntry).ThenBy(x => x.StartUtc).ThenBy(x => x.Id).ToList();
     <section class="ts-card ts-entry-section" aria-labelledby="approval-heading">
         <h2 class="ts-title" id="approval-heading">Timesheet approvals <span class="ts-pill">@pending.Count pending</span></h2>
         <p class="ts-muted">@(Model.RoleName == "Admin" ? "All departments" : Model.DepartmentLabel) · @pending.Count(Model.BlocksEntry) blocking time entry · All dates in IST</p>
@@ -55,6 +55,7 @@
                 <td style="white-space:normal;overflow-wrap:anywhere;max-width:240px">@e.Remarks</td>
                 <td><form method="post" asp-page-handler="Review" style="min-width:190px">
                     <input type="hidden" name="entryId" value="@e.Id" />
+                    <input type="hidden" name="expectedStatus" value="@e.Status" />
                     <input name="comment" aria-label="Review comment for @e.User.FullName" maxlength="500" placeholder="Optional comment" style="width:100%;margin-bottom:6px" />
                     <div><button type="submit" class="ts-btn ok" name="approve" value="true">Approve</button>
                     <button type="submit" class="ts-btn warn" name="approve" value="false">Reject</button></div>
@@ -150,7 +151,7 @@
     var drafts = Model.Mine.Where(e => e.Status == "Draft").ToList();
     var week = Model.Mine.Where(e => e.Status != "Draft" &&
         TimesheetsModel.Local(e.StartUtc).Date >= Model.Monday &&
-        TimesheetsModel.Local(e.StartUtc).Date < Model.Monday.AddDays(7)).ToList();
+        TimesheetsModel.Local(e.StartUtc).Date <= Model.CurrentWorkWeekEnd).ToList();
 }
 <section class="ts-card ts-entry-section">
     <h2 class="ts-title">Enter timesheets here</h2>
@@ -158,6 +159,7 @@
     {
         <div class="alert alert-warning" role="alert">
             <strong>@TimesheetsModel.LockMessage</strong>
+            <p>Workweeks start on Monday (IST). They end on Friday, or Sunday if weekend work is recorded.</p>
             <p>Department · @Model.DepartmentLabel. Share these IDs with your manager or Admin.</p>
             <ul>
             @foreach (var item in Model.Mine.Where(Model.BlocksEntry))
@@ -228,7 +230,7 @@
             {
                 <form method="post" asp-page-handler="Submit">
                     <input type="hidden" name="entryId" value="@e.Id" />
-                    <button disabled="@locked" class="ts-btn">Submit</button>
+                    <button class="ts-btn">Submit</button>
                 </form>
             }
             </td></tr>
@@ -237,8 +239,8 @@
     }
     </section>
 }
-@if(Model.CanReview){<div class="ts-card" style="margin-bottom:12px"><div class="ts-title">Approved work reports</div><form method="get" class="ts-form"><input type="hidden" name="handler" value="WorkReport"/><div><label>Employee</label><select name="employeeId"><option value="">All authorized employees</option>@foreach(var u in Model.Employees){<option value="@u.Id">@u.Department?.Name · @u.FullName</option>}</select></div><div><label>Period</label><select id="report-period"><option>Daily</option><option>Weekly</option><option>Monthly</option><option>Custom</option></select></div><div><label>From (IST)</label><input id="report-from" type="date" name="from" value="@today.ToString("yyyy-MM-dd")" required/></div><div><label>To (IST)</label><input id="report-to" type="date" name="to" value="@today.ToString("yyyy-MM-dd")" required/></div><div><label>Activity</label><select name="kind"><option value="">All activities</option><option>Task</option><option>Meeting</option><option>Session</option><option>Training</option></select></div><button class="ts-btn">Download CSV to share</button></form></div>
-<script>(()=>{const p=document.getElementById('report-period'),a=document.getElementById('report-from'),b=document.getElementById('report-to');const today='@today.ToString("yyyy-MM-dd")';function sync(){if(p.value==='Custom')return;let d=new Date(today+'T12:00:00Z');b.value=today;if(p.value==='Weekly')d.setUTCDate(d.getUTCDate()-((d.getUTCDay()+6)%7));if(p.value==='Monthly')d.setUTCDate(1);a.value=d.toISOString().slice(0,10);}p.addEventListener('change',sync);})();</script>}
+@if(Model.CanReview){<div class="ts-card" style="margin-bottom:12px"><div class="ts-title">Approved work reports</div><form method="get" class="ts-form"><input type="hidden" name="handler" value="WorkReport"/><div><label>Employee</label><select id="report-employee" name="employeeId"><option value="">All authorized employees</option>@foreach(var u in Model.Employees){<option value="@u.Id" data-week-end="@Model.ReportWeekEndFor(u.Id).ToString("yyyy-MM-dd")">@u.Department?.Name · @u.FullName</option>}</select></div><div><label>Period</label><select id="report-period"><option>Daily</option><option>Weekly</option><option>Monthly</option><option>Custom</option></select></div><div><label>From (IST)</label><input id="report-from" type="date" name="from" value="@today.ToString("yyyy-MM-dd")" required/></div><div><label>To (IST)</label><input id="report-to" type="date" name="to" value="@today.ToString("yyyy-MM-dd")" required/></div><div><label>Activity</label><select name="kind"><option value="">All activities</option><option>Task</option><option>Meeting</option><option>Session</option><option>Training</option></select></div><button class="ts-btn">Download CSV to share</button></form></div>
+<script>(()=>{const p=document.getElementById('report-period'),employee=document.getElementById('report-employee'),a=document.getElementById('report-from'),b=document.getElementById('report-to');const today='@today.ToString("yyyy-MM-dd")',weeklyEnd='@Model.ReportWeekEnd.ToString("yyyy-MM-dd")';function sync(){if(p.value==='Custom')return;let d=new Date(today+'T12:00:00Z');b.value=today;if(p.value==='Weekly'){d.setUTCDate(d.getUTCDate()-((d.getUTCDay()+6)%7));b.value=employee.selectedOptions[0]?.dataset.weekEnd || weeklyEnd;}if(p.value==='Monthly')d.setUTCDate(1);a.value=d.toISOString().slice(0,10);}p.addEventListener('change',sync);employee.addEventListener('change',()=>{if(p.value==='Weekly')sync();});})();</script>}
 <div class="ts-form" style="margin-bottom:12px"><div><label>Filter recorded activity</label><select id="list-kind"><option value="">All activities</option><option>Task</option><option>Meeting</option><option>Session</option><option>Training</option></select></div></div>
 @foreach (var isTask in new[] { true, false })
 {
@@ -276,7 +278,24 @@
                 @if (e.Target is { } target) { <span class="ts-pill">@TaskWorkflow.TargetStatus(target)</span> }
                 </td><td>@(e.WorkMinutes / 60)h @(e.WorkMinutes % 60)m</td><td>@e.Remarks</td>
                 <td><span class="ts-pill">@e.Status</span>
-                @if(!string.IsNullOrEmpty(e.ReviewComment)){<div class="ts-muted">@e.ReviewComment</div>}</td></tr>
+                @if(!string.IsNullOrEmpty(e.ReviewComment)){<div class="ts-muted">@e.ReviewComment</div>}
+                @if (Model.CanReviewEntry(e) && e.Status is ("Approved" or "Rejected"))
+                {
+                    var approveAgain = e.Status == "Rejected";
+                    <details style="margin-top:6px">
+                        <summary>Change decision</summary>
+                        <form method="post" asp-page-handler="Review">
+                            <input type="hidden" name="entryId" value="@e.Id" />
+                            <input type="hidden" name="expectedStatus" value="@e.Status" />
+                            <label for="decision-reason-@e.Id">Reason</label>
+                            <input id="decision-reason-@e.Id" name="comment" maxlength="500" required />
+                            <button type="submit" class="ts-btn @(approveAgain ? "ok" : "warn")" name="approve" value="@(approveAgain ? "true" : "false")">
+                                @(approveAgain ? "Change to approved" : "Change to rejected")
+                            </button>
+                        </form>
+                    </details>
+                }
+                </td></tr>
             }</tbody></table></div>
         }
     </section>

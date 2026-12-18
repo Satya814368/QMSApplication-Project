@@ -148,7 +148,7 @@ public class ManageUsersModel : PageModel
         var error = await _accounts.Change(_actor!.Username, userId, version, role ?? "", approved, active, departmentId, departmentScope, reason ?? "");
         if (error == null)
         {
-            TempData["AccountSuccess"] = "Account saved. Role/team changes require a fresh sign-in; reassign team relationships after a role change.";
+            TempData["AccountSuccess"] = "Account saved. The employee should sign in again after department or access changes.";
             return ReturnToDirectory();
         }
 

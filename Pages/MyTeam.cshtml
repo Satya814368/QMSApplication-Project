@@ -40,6 +40,26 @@
         <div><dt>Teams with a lead assigned</dt><dd>@leadsAssigned <small>of @Model.Teams.Count</small></dd></div>
     </dl>
 
+    @if (Model.IsManager)
+    {
+        <section class="mt-panel mt-padded mb-3" aria-labelledby="department-affiliations-heading">
+            <h2 class="h5" id="department-affiliations-heading">Department affiliations</h2>
+            @if (Model.DepartmentAffiliations.Count == 0)
+            {
+                <p class="mt-muted mb-0">No department assigned. Contact an Admin to update your assignment.</p>
+            }
+            else
+            {
+                <ul class="mb-0">
+                    @foreach (var department in Model.DepartmentAffiliations)
+                    {
+                        <li>@department</li>
+                    }
+                </ul>
+            }
+        </section>
+    }
+
     <section aria-labelledby="team-directory-heading">
         <div class="mt-section-title">
             <h2 id="team-directory-heading">Team directory</h2>
@@ -91,7 +111,7 @@
                 </details>
                 @if (Model.CanManageLeadership && !Model.CanManagePeople(team.Id))
                 {
-                    <p class="mt-muted">Department view · Member and Team Lead assignments require a current team manager.</p>
+                    <p class="mt-muted">View only · Changing members or Team Leads requires a direct manager assignment within your primary department.</p>
                 }
                 @if (Model.CanSetLeadership(team.Id))
                 {
@@ -106,9 +126,14 @@
                                         <option value="">No lead</option>
                                         @foreach (var user in leadOptions)
                                         {
+                                            long? sourceTeam = Model.LeadTeams.TryGetValue(user.Id, out var leadTeamId) ? leadTeamId : null;
+                                            if (team.LeadUserId != user.Id && !Model.CanMoveTo(user, sourceTeam, team)) { continue; }
                                             <option value="@user.Id" selected="@(team.LeadUserId == user.Id)">@user.FullName (@user.Username)</option>
                                         }
                                     </select>
+                                </div>
+                                <div><label for="lead-reason-@team.Id">Transfer reason (if moving a lead)</label>
+                                    <input id="lead-reason-@team.Id" name="reason" class="form-control" maxlength="500" />
                                 </div>
                                 <button class="btn btn-outline-primary" type="submit">Save lead</button>
                             </form>
@@ -177,7 +202,14 @@
                         }
                         else
                         {
-                            <p class="mt-muted">This removes the team's roster and leadership links. User accounts and audit history are kept.</p>
+                            @if (Model.IsAdmin)
+                            {
+                                <p class="mt-muted">This removes the roster and leadership links and clears matching departments for members and the team lead. User accounts and audit history are kept.</p>
+                            }
+                            else
+                            {
+                                <p class="mt-muted">This removes the roster and leadership links. Employees keep their departments, and audit history is kept.</p>
+                            }
                             <form method="post" asp-page-handler="DeleteTeam" class="mt-action">
                                 <input type="hidden" name="teamId" value="@team.Id" />
                                 <input type="hidden" name="version" value="@team.Version" />
@@ -198,11 +230,18 @@
         <section class="mt-panel mt-members" id="team-members" aria-labelledby="team-members-heading">
             <div class="mt-section-title mt-padded">
                 <h2 id="team-members-heading">Manage members</h2>
-                <p>Assign, transfer, or unassign active User accounts. Transfers keep existing tasks and deliverable ownership in place.</p>
+                @if (Model.IsAdmin)
+                {
+                    <p>Assign, transfer, or unassign active User accounts. Unassigning clears the account department when it matches the team's department.</p>
+                }
+                else
+                {
+                    <p>Manage team memberships for employees already assigned to the team's department. Only an Admin can change an employee's department.</p>
+                }
             </div>
             @if (memberOptions.Count == 0)
             {
-                <p class="mt-muted mt-padded">No active User accounts are available.</p>
+                <p class="mt-muted mt-padded">No active users are available in your scope. An Admin can assign employees to a department in Manage Users.</p>
             }
             else
             {
@@ -221,17 +260,20 @@
                 @foreach (var user in memberOptions)
                 {
                     long? source = Model.Memberships.TryGetValue(user.Id, out var sourceId) ? sourceId : null;
-                    var currentTeam = source.HasValue ? Model.TeamNames.GetValueOrDefault(source.Value, "Unavailable") : "Unassigned";
-                    if (!Model.CanTransferFrom(source)) { continue; }
-                    var targets = Model.Teams.Where(t => t.Id != source && Model.CanManagePeople(t.Id)).ToList();
-                    var canRemove = source.HasValue && Model.CanManagePeople(source.Value);
+                    var currentTeam = source.HasValue
+                        ? (Model.IsManager && !Model.Teams.Any(t => t.Id == source.Value)
+                            ? "Team outside your scope"
+                            : Model.TeamNames.GetValueOrDefault(source.Value, "Unavailable"))
+                        : "No team";
+                    var targets = Model.Teams.Where(t => (t.Id != source || t.DepartmentId != user.DepartmentId) && Model.CanMoveTo(user, source, t)).ToList();
+                    var canRemove = source.HasValue && Model.CanRemoveMember(user, source.Value);
                     <details class="mt-member" data-mt-member data-membership="@(source.HasValue ? "assigned" : "unassigned")">
                         <summary>
                             <span class="mt-member-identity">
                                 <span class="mt-avatar" aria-hidden="true">@(char.ToUpperInvariant(user.FullName.FirstOrDefault()))</span>
                                 <span data-mt-search><strong>@user.FullName</strong> <small>@user.Username</small></span>
                             </span>
-                            <span class="mt-chip" data-mt-search>@currentTeam</span>
+                            <span class="mt-chip" data-mt-search title="Team membership">@currentTeam</span>
                             <span class="mt-member-label">Manage</span>
                         </summary>
                         <div class="mt-member-actions">
@@ -245,7 +287,7 @@
                                             <option value="">Select team</option>
                                             @foreach (var team in targets)
                                             {
-                                                <option value="@team.Id">@team.Name</option>
+                                                <option value="@team.Id">@team.Name · @(team.Department?.Name ?? "No department")</option>
                                             }
                                         </select>
                                     </div>

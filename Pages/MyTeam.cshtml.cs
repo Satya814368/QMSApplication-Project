@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Mvc.RazorPages;
 using Microsoft.EntityFrameworkCore;
 using QMSApplication.Data;
 using QMSApplication.Models;
+using QMSApplication.Security;
 
 namespace QMSApplication.Pages;
 
@@ -18,13 +19,30 @@ public class MyTeamModel : PageModel
     public bool CanManageAnyPeople => _peopleTeamIds.Count > 0;
     public bool CanTransferFrom(long? teamId) => !teamId.HasValue ||
         TeamSetupService.Role(_actor?.Role) != "Manager" || CanManagePeople(teamId.Value);
+    public bool CanMoveTo(PortalUser person, long? sourceTeamId, Team destination)
+    {
+        if (_actor == null || !CanManagePeople(destination.Id) || !CanTransferFrom(sourceTeamId)) return false;
+        return IsAdmin ||
+            (TeamSetupService.CanKeepDepartment(_actor, person.DepartmentId, destination.DepartmentId) &&
+             (!sourceTeamId.HasValue || (TeamDepartments.TryGetValue(sourceTeamId.Value, out var sourceDepartment) &&
+                 sourceDepartment == destination.DepartmentId)));
+    }
+    public bool CanRemoveMember(PortalUser person, long teamId) =>
+        _actor != null && CanManagePeople(teamId) &&
+        TeamDepartments.TryGetValue(teamId, out var departmentId) &&
+        TeamSetupService.CanKeepDepartment(_actor, person.DepartmentId, departmentId);
+
+    private Dictionary<long, long?> TeamDepartments { get; set; } = new();
+    public Dictionary<long, long> LeadTeams { get; private set; } = new();
     private HashSet<long> _peopleTeamIds = new();
     private HashSet<long> _teamDeletionScope = new();
     private HashSet<long> _teamsWithWork = new();
     public bool CanDeleteTeam(long teamId) => _teamDeletionScope.Contains(teamId);
     public bool TeamHasWork(long teamId) => _teamsWithWork.Contains(teamId);
     public long? DeletingTeamId { get; private set; }
+    public IReadOnlyList<string> DepartmentAffiliations { get; private set; } = Array.Empty<string>();
     public List<Department> Departments { get; private set; } = new();
+    public bool IsManager => TeamSetupService.Role(_actor?.Role) == "Manager";
     public bool IsAdmin => TeamSetupService.Role(_actor?.Role) == "Admin";
     public List<Team> Teams { get; private set; } = new();
     public List<PortalUser> Users { get; private set; } = new();
@@ -43,7 +61,9 @@ public class MyTeamModel : PageModel
     }
     private async Task Load()
     {
-        Teams = await _setup.ManagedTeams(_actor!).AsNoTracking().Include(t => t.Department).OrderBy(x => x.Name).ToListAsync();
+        if (IsManager)
+            DepartmentAffiliations = await new ProfileService(_db).DepartmentAffiliations(_actor!);
+        Teams = await _setup.MyTeamVisibleTeams(_actor!).AsNoTracking().Include(t => t.Department).OrderBy(x => x.Name).ToListAsync();
         _peopleTeamIds = (await _setup.PeopleManagementTeams(_actor!).Select(x => x.Id).ToListAsync()).ToHashSet();
         var ids = Teams.Select(x => x.Id).ToList();
         var deletable = await _setup.TeamDeletionScope(_actor!).Select(t => t.Id).ToListAsync();
@@ -54,17 +74,34 @@ public class MyTeamModel : PageModel
                 .Where(r => r.TeamId.HasValue && deletable.Contains(r.TeamId.Value)).Select(r => r.TeamId!.Value)
                 .ToListAsync()).ToHashSet();
         }
-        TeamNames = await _db.Teams.AsNoTracking().ToDictionaryAsync(x => x.Id, x => x.Name);
+        var directory = await _db.Teams.AsNoTracking().Select(t => new { t.Id, t.Name, t.DepartmentId, t.LeadUserId }).ToListAsync();
+        TeamNames = directory.ToDictionary(t => t.Id, t => t.Name);
+        TeamDepartments = directory.ToDictionary(t => t.Id, t => t.DepartmentId);
+        LeadTeams = directory.Where(t => t.LeadUserId.HasValue).ToDictionary(t => t.LeadUserId!.Value, t => t.Id);
         Managers = await _db.TeamManagers.AsNoTracking().Where(x => ids.Contains(x.TeamId)).ToListAsync();
         Memberships = await _db.TeamMemberships.AsNoTracking()
             .ToDictionaryAsync(x => x.UserId, x => x.TeamId);
-        Users = await _db.PortalUsers.AsNoTracking()
-            .Where(x => x.IsActive && x.IsApproved)
+        Users = await _setup.VisiblePeople(_actor!).AsNoTracking()
             .OrderBy(x => x.FullName)
-            .Select(x => new PortalUser { Id = x.Id, Username = x.Username, FullName = x.FullName, Role = x.Role })
+            .Select(x => new PortalUser { Id = x.Id, Username = x.Username, FullName = x.FullName, Role = x.Role, DepartmentId = x.DepartmentId })
             .ToListAsync();
-        TeamMembers = Teams.ToDictionary(team => team.Id,
-            team => Users.Where(user => Memberships.TryGetValue(user.Id, out var memberTeamId) && memberTeamId == team.Id).ToList());
+        if (IsManager)
+        {
+            var roster = await _db.TeamMemberships.AsNoTracking()
+                .Where(m => ids.Contains(m.TeamId) && m.Team.DepartmentId.HasValue &&
+                    m.User.DepartmentId == m.Team.DepartmentId && m.User.IsActive && m.User.IsApproved)
+                .OrderBy(m => m.User.FullName)
+                .Select(m => new { m.TeamId, Member = new PortalUser {
+                    Id = m.UserId, Username = m.User.Username, FullName = m.User.FullName } })
+                .ToListAsync();
+            var membersByTeam = roster.ToLookup(m => m.TeamId, m => m.Member);
+            TeamMembers = Teams.ToDictionary(t => t.Id, t => membersByTeam[t.Id].ToList());
+        }
+        else
+        {
+            TeamMembers = Teams.ToDictionary(team => team.Id,
+                team => Users.Where(user => Memberships.TryGetValue(user.Id, out var memberTeamId) && memberTeamId == team.Id).ToList());
+        }
         if (IsAdmin) Departments = await _db.Departments.AsNoTracking().OrderBy(x => x.Name).ToListAsync();
         if (IsAdmin)
         {
@@ -91,7 +128,7 @@ public class MyTeamModel : PageModel
 
     public IActionResult OnPostCreate() => StatusCode(403);
     public Task<IActionResult> OnPostDepartmentAsync(long teamId, long? departmentId, Guid version) => Change(() => _setup.SetDepartment(_actor!.Username, teamId, departmentId, version));
-    public Task<IActionResult> OnPostLeadAsync(long teamId, long? leadId, Guid version) => Change(() => _setup.SetLead(_actor!.Username, teamId, leadId, version));
+    public Task<IActionResult> OnPostLeadAsync(long teamId, long? leadId, Guid version, string? reason) => Change(() => _setup.SetLead(_actor!.Username, teamId, leadId, version, reason));
     public Task<IActionResult> OnPostManagerAsync(long teamId, long managerId, bool remove, Guid version) => Change(() => _setup.SetManager(_actor!.Username, teamId, managerId, remove, version));
     public Task<IActionResult> OnPostMemberAsync(long memberId, long destinationId, long? expectedSourceId, string? reason) => Change(() => _setup.MoveMember(_actor!.Username, memberId, destinationId, expectedSourceId, reason));
     public Task<IActionResult> OnPostRemoveAsync(long memberId, long expectedTeamId, string? reason) => Change(() => _setup.RemoveMember(_actor!.Username, memberId, expectedTeamId, reason));

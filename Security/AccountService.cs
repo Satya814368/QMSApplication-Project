@@ -70,6 +70,53 @@ public sealed class AccountService
                 _db.TeamMemberships.RemoveRange(await _db.TeamMemberships.Where(x => x.UserId == id).ToListAsync());
             }
 
+            if (AccessService.Role(user) == role && user.DepartmentId != departmentId && role is ("User" or "Team Lead"))
+            {
+                var membership = await _db.TeamMemberships.SingleOrDefaultAsync(m => m.UserId == id);
+                var oldTeam = role == "Team Lead"
+                    ? await _db.Teams.SingleOrDefaultAsync(t => t.LeadUserId == id)
+                    : (membership == null ? null : await _db.Teams.SingleAsync(t => t.Id == membership.TeamId));
+                var destinations = departmentId.HasValue
+                    ? await _db.Teams.Where(t => t.DepartmentId == departmentId).Take(2).ToListAsync()
+                    : new List<Team>();
+                if (destinations.Count > 1) return "Use My Team to select the specific destination team.";
+                var destination = destinations.SingleOrDefault();
+                if (departmentId.HasValue && destination == null && oldTeam != null)
+                    return "The destination department has no team. Set up its team before transferring this account.";
+                if (role == "Team Lead" && active && approved && destination?.LeadUserId is long existingLead && existingLead != id)
+                    return "Clear the destination team's current lead before transferring another lead.";
+
+                if (oldTeam != null && oldTeam.Id != destination?.Id)
+                {
+                    oldTeam.Version = Guid.NewGuid();
+                    if (role == "Team Lead")
+                    {
+                        oldTeam.LeadUserId = null;
+                        // Release the unique lead assignment inside the transaction before assigning the destination.
+                        await _db.SaveChangesAsync();
+                    }
+                }
+                if (role == "Team Lead" && destination != null && active && approved)
+                    destination.LeadUserId = id;
+                if (role == "User")
+                {
+                    if (destination == null || !active || !approved)
+                    {
+                        if (membership != null) _db.TeamMemberships.Remove(membership);
+                    }
+                    else if (membership == null)
+                        _db.TeamMemberships.Add(new TeamMembership { TeamId = destination.Id, UserId = id });
+                    else
+                    {
+                        membership.TeamId = destination.Id;
+                        membership.Version = Guid.NewGuid();
+                    }
+                }
+                if (destination != null) destination.Version = Guid.NewGuid();
+                Audit(actorName, "Department transfer", new { UserId = id, FromDepartmentId = user.DepartmentId,
+                    ToDepartmentId = departmentId, FromTeamId = oldTeam?.Id, ToTeamId = destination?.Id, Reason = reason.Trim() });
+            }
+
             user.Role = role;
             user.IsApproved = approved;
             user.IsActive = active;
