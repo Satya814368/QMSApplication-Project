@@ -6,66 +6,79 @@
 }
 
 <style>
-    .welcome-page {
-        min-height: 70vh;
+    .login-page {
+        min-height: 100vh;
         display: flex;
         justify-content: center;
         align-items: center;
-        background-color: #f4f6f9;
-        padding: 40px 20px;
     }
 
-    .welcome-box {
-        width: 450px;
+    .login-box {
+        width: 400px;
         padding: 40px;
         background-color: white;
         border-radius: 10px;
-        box-shadow: 0 4px 15px rgba(0,0,0,0.15);
-        text-align: center;
+        box-shadow: 0 4px 15px rgba(0, 0, 0, 0.15);
     }
 
-    .welcome-box h1 {
-        color: #123a72;
-        margin-bottom: 20px;
-    }
+    .login-box h1 {
+            text-align: center;
+            color: #123a72;
+            margin-bottom: 30px;
+        }
 
-    .welcome-box p {
-        font-size: 20px;
-        margin-bottom: 30px;
-    }
-
-    .welcome-box button {
+    .login-button {
         width: 100%;
         padding: 12px;
-        margin-top: 12px;
         border: none;
         border-radius: 5px;
         background-color: #123a72;
         color: white;
-        font-size: 15px;
+        font-size: 16px;
         cursor: pointer;
+        margin-top: 5px;
     }
 
-    .welcome-box .logout {
-        background-color: #777;
+    .login-button:hover {
+            background-color: #1d4f91;
+        }
+
+    .login-box {
+        text-align: center;
+    }
+
+    .welcome-user {
+        font-size: 18px;
+        margin: 0 0 22px;
+        overflow-wrap: anywhere;
+    }
+
+    .login-box .welcome-logout {
+        margin-top: 10px;
+        background-color: #667085;
+    }
+
+    .login-box .welcome-logout:hover {
+        background-color: #475569;
     }
 </style>
 
-<div class="welcome-page">
+<div class="login-page">
 
-    <div class="welcome-box">
+    <div class="login-box">
 
         <h1>Welcome to the Portal</h1>
 
-        <p>
-            
+        <p class="welcome-user">
             <strong>@(string.IsNullOrWhiteSpace(Model.Username) ? Model.HttpContext.Session.GetString("LoggedInUser") : Model.Username)</strong>
         </p>
 
-        <a asp-page="/Dashboard" class="btn btn-primary w-100">Continue to Dashboard</a>
+        <form method="post" asp-page-handler="Continue">
+            <button type="submit" class="login-button">Continue to Dashboard</button>
+        </form>
 
         <form method="post" asp-page-handler="Logout">
-            <button type="submit" class="logout">
+            <button type="submit" class="login-button welcome-logout">
                 Logout
             </button>
         </form>

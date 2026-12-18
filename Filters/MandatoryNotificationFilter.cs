@@ -27,6 +27,10 @@ namespace QMSApplication.Filters
             var page = context.ActionDescriptor.ViewEnginePath.Trim('/').ToLowerInvariant();
             if (new[] { "login", "register", "verifyregistration", "forgotpassword", "verifypasswordotp", "resetpassword", "error", "privacy", "index", "index2", "accessdenied" }.Contains(page) || context.HandlerMethod?.Name?.Contains("Logout") == true)
             { await next(); return; }
+            // Completing Welcome only changes session state. Let users enter the portal
+            // before requiring them to acknowledge pending notices on the Dashboard.
+            if (page == "welcome" && context.HandlerMethod?.MethodInfo.Name == "OnPostContinue")
+            { await next(); return; }
             // GETs render the existing page so pending notices can appear as a modal over it.
             // Other mutations remain blocked until the recipient explicitly acknowledges every notice.
             if (HttpMethods.IsGet(context.HttpContext.Request.Method) || HttpMethods.IsHead(context.HttpContext.Request.Method))

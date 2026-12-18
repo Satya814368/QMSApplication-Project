@@ -11,6 +11,9 @@
     var role = Context.Session.GetString("UserRole") ?? "User";
     var authPage = new[] { "login", "register", "forgotpassword", "verifyregistration", "verifypasswordotp", "resetpassword" }.Contains(key);
     var signedIn = !string.IsNullOrWhiteSpace(username) && !authPage;
+    var isWelcomePage = key == "welcome";
+    var showPortalNavigation = signedIn && !isWelcomePage &&
+        Context.Session.GetString(QMSApplication.Security.AccessPageFilter.WelcomeCompletedKey) == "true";
     var theme = "Light";
     if (signedIn && key != "error" && key != "accessdenied")
     {
@@ -72,9 +75,9 @@
 @if (key == "myteam") { <link rel="stylesheet" href="~/css/my-team.css" asp-append-version="true" /> }
 <link rel="stylesheet" href="~/css/pmt-themes.css" asp-append-version="true" />
 </head>
-<body class="qms-app qms-page-@key @(signedIn ? "qms-signed-in" : "qms-public")">
+<body class="qms-app qms-page-@key @(showPortalNavigation ? "qms-signed-in" : "qms-public")">
     <a href="#main-content" class="qms-skip-link">Skip to page content</a>
-    @if (signedIn)
+    @if (showPortalNavigation)
     {
         <aside id="portal-sidebar" class="qms-sidebar" aria-label="Portal sidebar">
             <div class="qms-sidebar-heading">
@@ -134,12 +137,19 @@
     else
     {
         <header class="qms-public-header">
-            <a class="qms-public-brand" asp-page="/Login"><img src="~/iray-logo.png" alt="i-ray logo" width="124" height="40" /><span><strong>Project Management Tool</strong></span></a>
+            @if (isWelcomePage)
+            {
+                <div class="qms-public-brand"><img src="~/iray-logo.png" alt="i-ray logo" width="124" height="40" /><span><strong>Project Management Tool</strong></span></div>
+            }
+            else
+            {
+                <a class="qms-public-brand" asp-page="/Login"><img src="~/iray-logo.png" alt="i-ray logo" width="124" height="40" /><span><strong>Project Management Tool</strong></span></a>
+            }
         </header>
         <main id="main-content" class="qms-public-content" tabindex="-1">@RenderBody()</main>
         <partial name="_CopyrightFooter" />
     }
-    @if (signedIn && key != "error") { <partial name="_NotificationReader" /> }
+    @if (showPortalNavigation && key != "error") { <partial name="_NotificationReader" /> }
     <script src="~/lib/jquery/dist/jquery.min.js"></script>
     <script src="~/lib/bootstrap/dist/js/bootstrap.bundle.min.js"></script>
     <script src="~/js/site.js" asp-append-version="true"></script>

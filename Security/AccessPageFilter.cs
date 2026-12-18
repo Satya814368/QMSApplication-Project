@@ -5,6 +5,7 @@ using QMSApplication.Data;
 namespace QMSApplication.Security;
 public sealed class AccessPageFilter : IAsyncPageFilter
 {
+    public const string WelcomeCompletedKey = "WelcomeCompleted";
     private readonly AccessService _access;
     public AccessPageFilter(AccessService access) => _access = access;
     public Task OnPageHandlerSelectionAsync(PageHandlerSelectedContext context) => Task.CompletedTask;
@@ -31,6 +32,20 @@ public sealed class AccessPageFilter : IAsyncPageFilter
         if (user == null)
         {
             context.Result = new RedirectToPageResult("/Login");
+            return;
+        }
+
+        // All authenticated roles must complete Welcome before entering the portal.
+        // Welcome itself only allows continuing or logging out; Guest may do both.
+        if (page == "welcome")
+        {
+            await next();
+            return;
+        }
+
+        if (context.HttpContext.Session.GetString(WelcomeCompletedKey) != "true")
+        {
+            context.Result = new RedirectToPageResult("/Welcome");
             return;
         }
 
