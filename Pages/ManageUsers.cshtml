@@ -153,4 +153,48 @@
             }
         </div>
     </details>
+    <section class="mu-panel" id="approved-email-domains" aria-labelledby="email-domains-heading">
+        <div class="mu-section-head">
+            <div>
+                <h2 id="email-domains-heading">Approved email domains</h2>
+                <p>Choose which email domains can be used for new registrations and email address changes.</p>
+            </div>
+            <span class="mu-count">@Model.ApprovedEmailDomains.Length configured</span>
+        </div>
+        <div class="mu-secondary-body">
+            @if (TempData["DomainSuccess"] is string domainSuccess)
+            {
+                <div class="alert alert-success" role="status">@domainSuccess</div>
+            }
+            @if (Model.DomainError is string domainError)
+            {
+                <div class="alert alert-danger" role="alert">@domainError</div>
+            }
+            @if (Model.ApprovedEmailDomains.Length == 0)
+            {
+                <p class="alert alert-warning">Registration is unavailable until you add an approved domain. Email delivery must also be configured.</p>
+            }
+            <form method="post" asp-page="/ManageUsers" asp-page-handler="SaveEmailDomain" asp-all-route-data="filters" asp-fragment="approved-email-domains" class="mu-add-department">
+                <div><label for="new-email-domain">New domain</label><input id="new-email-domain" name="domain" class="form-control" placeholder="company.com" required maxlength="254" autocomplete="off" spellcheck="false" /></div>
+                <button class="btn btn-primary" type="submit">Add domain</button>
+            </form>
+            @for (var i = 0; i < Model.ApprovedEmailDomains.Length; i++)
+            {
+                var domain = Model.ApprovedEmailDomains[i];
+                <details class="mu-department" open="@(Model.DomainError != null)">
+                    <summary>@domain <span>· Edit or delete</span></summary>
+                    <form method="post" asp-page="/ManageUsers" asp-page-handler="SaveEmailDomain" asp-all-route-data="filters" asp-fragment="approved-email-domains" class="mu-add-department">
+                        <input type="hidden" name="originalDomain" value="@domain" />
+                        <div><label for="email-domain-@i">Approved domain</label><input id="email-domain-@i" name="domain" class="form-control" value="@domain" required maxlength="254" autocomplete="off" spellcheck="false" /></div>
+                        <button class="btn btn-outline-primary" type="submit">Save change</button>
+                    </form>
+                    <form method="post" asp-page="/ManageUsers" asp-page-handler="DeleteEmailDomain" asp-all-route-data="filters" asp-fragment="approved-email-domains"
+                          onsubmit="return confirm('Remove this approved email domain? Existing accounts keep their email address. Removing the last domain disables registration.');">
+                        <input type="hidden" name="originalDomain" value="@domain" />
+                        <button class="btn btn-outline-danger" type="submit">Delete domain</button>
+                    </form>
+                </details>
+            }
+        </div>
+    </section>
 </div>

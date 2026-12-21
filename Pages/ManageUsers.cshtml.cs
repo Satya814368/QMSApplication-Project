@@ -10,14 +10,21 @@ public class ManageUsersModel : PageModel
     private readonly QMSPortalDbContext _db;
     private readonly AccessService _access;
     private readonly AccountService _accounts;
+    private readonly AccountContactRules _contactRules;
+    private readonly RegistrationDomainSettings _domainSettings;
     private PortalUser? _actor;
-    public ManageUsersModel(QMSPortalDbContext db, AccessService access, AccountService accounts)
+    public ManageUsersModel(QMSPortalDbContext db, AccessService access, AccountService accounts,
+        AccountContactRules contactRules, RegistrationDomainSettings domainSettings)
     {
         _db = db;
         _access = access;
         _accounts = accounts;
+        _contactRules = contactRules;
+        _domainSettings = domainSettings;
     }
 
+    public string[] ApprovedEmailDomains { get; private set; } = [];
+    public string? DomainError { get; private set; }
     public List<PortalUser> Users { get; private set; } = new();
     public List<Department> Departments { get; private set; } = new();
     public Dictionary<long, int> DepartmentUserCounts { get; private set; } = new();
@@ -128,6 +135,7 @@ public class ManageUsersModel : PageModel
             .Select(x => new PortalUser { Id = x.Id, Username = x.Username, FullName = x.FullName, Email = x.Email, Role = x.Role,
                 IsActive = x.IsActive, IsApproved = x.IsApproved, Version = x.Version, DepartmentId = x.DepartmentId,
                 ManagerDepartmentScope = x.ManagerDepartmentScope }).ToListAsync();
+        ApprovedEmailDomains = await _contactRules.GetDomainsAsync();
         Audit = await _db.TeamAuditEvents.AsNoTracking().Where(x => x.Action.Contains("Account") || x.Action.Contains("Password") || x.Action.Contains("Registration") || x.Action.Contains("Department")).OrderByDescending(x => x.Id).Take(50).ToListAsync();
     }
 
@@ -186,6 +194,28 @@ public class ManageUsersModel : PageModel
         }
         ModelState.AddModelError("", error);
         await Load(); return Page();
+    }
+
+    public Task<IActionResult> OnPostSaveEmailDomainAsync(string? originalDomain, string? domain) =>
+        ChangeEmailDomain(originalDomain, domain, false);
+
+    public Task<IActionResult> OnPostDeleteEmailDomainAsync(string? originalDomain) =>
+        ChangeEmailDomain(originalDomain, null, true);
+
+    private async Task<IActionResult> ChangeEmailDomain(string? originalDomain, string? domain, bool delete)
+    {
+        if (!await Allowed()) return RedirectToPage("/AccessDenied");
+        DomainError = ModelState.IsValid
+            ? await _domainSettings.Change(_actor!.Id, originalDomain, domain, delete)
+            : "The domain change could not be read. Refresh and try again.";
+        if (DomainError != null)
+        {
+            await Load();
+            return Page();
+        }
+
+        TempData["DomainSuccess"] = delete ? "Email domain deleted." : "Approved email domain saved.";
+        return RedirectToPage("/ManageUsers", null, FilterRoute(PageNumber), "approved-email-domains");
     }
 
     public IActionResult OnPostReset() => BadRequest("Reset links are no longer issued. Use Forgot password and an email OTP.");

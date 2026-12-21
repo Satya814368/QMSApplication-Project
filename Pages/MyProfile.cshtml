@@ -5,16 +5,17 @@
     <div class="qms-profile-page-heading"><div><h1 class="h3">My Profile</h1><p class="text-muted mb-0">Your account and contact details.</p></div><a class="btn btn-outline-primary" asp-page="/ChangePassword">Change password</a></div>
     @if (TempData["EmailUpdateSuccess"] is string success) { <p class="small fw-semibold text-success" role="status">@success</p> }
     <section class="card p-4">
+        <div class="d-flex justify-content-end mb-2"><a asp-page="/UpdateEmail" class="btn btn-primary">Edit profile</a></div>
         <div class="d-flex align-items-center gap-3 mb-4"><span class="qms-avatar qms-profile-avatar" aria-hidden="true">@(Model.Profile.FullName.Trim().FirstOrDefault().ToString().ToUpperInvariant())</span><div><h2 class="h4 mb-1">@Model.Profile.FullName</h2><span class="badge bg-primary">@Model.Profile.Role</span></div></div>
         <dl class="qms-profile-fields">
             <div><dt>Full name</dt><dd>@Model.Profile.FullName</dd></div>
             <div><dt>Username</dt><dd>@Model.Profile.Username</dd></div>
-            <div><dt>Registered email</dt><dd>@(string.IsNullOrWhiteSpace(Model.Profile.Email) ? "Not provided" : Model.Profile.Email) <a asp-page="/UpdateEmail" class="btn btn-sm btn-outline-primary ms-2">Update email</a></dd></div>
+            <div><dt>Registered email</dt><dd>@(string.IsNullOrWhiteSpace(Model.Profile.Email) ? "Not provided" : Model.Profile.Email)</dd></div>
             <div><dt>Mobile number</dt><dd>@(string.IsNullOrWhiteSpace(Model.Profile.MobileNumber) ? "Not provided" : Model.Profile.MobileNumber)</dd></div>
             <div><dt>Role</dt><dd>@Model.Profile.Role</dd></div>
             <div><dt>Department affiliations</dt><dd>@(Model.Profile.DepartmentAffiliations.Count == 0 ? "Not assigned" : string.Join(", ", Model.Profile.DepartmentAffiliations))</dd></div>
         </dl>
-        <p class="text-muted small mb-0">You can update your email after verification. Contact Admin for other personal detail corrections. Role and department changes are managed by authorized staff.</p>
+        <p class="text-muted small mb-0">Email changes require verification. Role and department changes are managed by authorized staff.</p>
     </section>
     <a asp-page="/MyProfileTeam" class="btn btn-link ps-0 mt-3">View my team &amp; department →</a>
 </div>

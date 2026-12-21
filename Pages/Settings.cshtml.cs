@@ -43,16 +43,6 @@ public class SettingsModel : PageModel
     private void Audit(string key, string? oldValue, string? newValue) => db.SettingsAuditEvents.Add(new SettingsAuditEvent {
         ActorId = CurrentUser.Id, SettingKey = key, PreviousValue = oldValue, NewValue = newValue, AtUtc = DateTime.UtcNow
     });
-    public Task<IActionResult> OnPostProfileAsync(string fullName, string? mobileNumber) => Finish("profile", async () => {
-        fullName = (fullName ?? "").Trim(); mobileNumber = (mobileNumber ?? "").Trim();
-        if (fullName.Length is < 2 or > 200 || mobileNumber.Length > 20) return "Please enter a valid name and phone number.";
-        var user = await db.PortalUsers.SingleAsync(x => x.Id == CurrentUser.Id);
-        if (user.FullName != fullName) Audit("Profile.FullName", user.FullName, fullName);
-        if (user.MobileNumber != mobileNumber) Audit("Profile.Mobile", user.MobileNumber, mobileNumber);
-        user.FullName = fullName; user.MobileNumber = mobileNumber;
-        await db.SaveChangesAsync(); HttpContext.Session.SetString("LoggedInUser", fullName);
-        return "Profile saved.";
-    });
     public Task<IActionResult> OnPostPreferencesAsync(string theme, string language, string dateFormat) => Finish("appearance", async () => {
         var selectedTheme = PortalTheme.Normalize(theme);
         if (selectedTheme == null || !new[]{"English"}.Contains(language) || !new[]{"dd-MM-yyyy","MM/dd/yyyy","yyyy-MM-dd"}.Contains(dateFormat)) return "Invalid preference selection.";

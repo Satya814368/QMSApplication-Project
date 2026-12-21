@@ -12,7 +12,7 @@ public sealed class DemoRegistrationStore(IMemoryCache cache)
     internal SemaphoreSlim Gate { get; } = new(1, 1);
 }
 
-public sealed class DemoRegistrationService(QMSPortalDbContext db, DemoRegistrationStore store, TimeProvider clock)
+public sealed class DemoRegistrationService(QMSPortalDbContext db, DemoRegistrationStore store, TimeProvider clock, AccountContactRules? rules = null)
 {
     public const string Code = "123456";
     private DateTime Now => clock.GetUtcNow().UtcDateTime;
@@ -33,6 +33,7 @@ public sealed class DemoRegistrationService(QMSPortalDbContext db, DemoRegistrat
     }
     public async Task<(Guid? Id, string? Error)> Start(string username, string fullName, string email, string phone, string password, string owner)
     {
+        if (RegistrationInputRules.Validate(phone, password) is { } inputError) return (null, inputError);
         await store.Gate.WaitAsync();
         try
         {
@@ -70,6 +71,7 @@ public sealed class DemoRegistrationService(QMSPortalDbContext db, DemoRegistrat
         {
             var p = Find(id, owner); if (p == null || p.Details.AttemptCount >= 5) return "This demo registration has expired or is locked. Start again.";
             var c = p.Details;
+            if (rules != null && await rules.EmailErrorAsync(c.Email) is { } error) return error;
             if (c.LastSentAtUtc > Now.AddSeconds(-60)) return "Wait 60 seconds before renewing the demo code.";
             if (c.SendCount >= 3) return "The demo code renewal limit has been reached. Start again.";
             c.LastSentAtUtc = Now; c.ExpiresAtUtc = Now.AddMinutes(5); c.SendCount++;
@@ -94,6 +96,7 @@ public sealed class DemoRegistrationService(QMSPortalDbContext db, DemoRegistrat
             await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable);
             try
             {
+                if (rules != null && await rules.EmailErrorAsync(c.Email) is { } error) { Remove(p); return error; }
                 if (await Duplicate(c) is { } duplicate) { Remove(p); return duplicate; }
                 var user = new PortalUser { Username = c.Username, FullName = c.FullName, Email = c.Email, MobileNumber = c.MobileNumber,
                     PasswordHash = c.PasswordHash, Role = "User", IsActive = false, IsApproved = false };

@@ -232,10 +232,20 @@ public class RoleHttpTests
 
         var registration = await Get("/register?submitted=true");
         Assert.Contains("Send verification code", registration); Assert.DoesNotContain("Registration received", registration);
-        var sent = await client.PostAsync("/register", new FormUrlEncodedContent(new Dictionary<string,string> {
+        var form = new Dictionary<string, string> {
             { "FirstName", "Email" }, { "LastName", "Person" }, { "Username", "emailperson" }, { "Email", "emailperson@example.test" },
-            { "MobileNumber", "9001234567" }, { "Password", "EmailPassword123!" }, { "Role", "Admin" }, { "__RequestVerificationToken", Token(registration) }
-        }));
+            { "MobileNumber", "900123456" }, { "Password", "Testpass12" }, { "Role", "Admin" }, { "__RequestVerificationToken", Token(registration) }
+        };
+        var invalid = await client.PostAsync("/register", new FormUrlEncodedContent(form));
+        Assert.Equal(HttpStatusCode.OK, invalid.StatusCode);
+        var errors = await invalid.Content.ReadAsStringAsync();
+        Assert.Contains(RegistrationInputRules.MobileError, errors);
+        Assert.Contains(RegistrationInputRules.PasswordError, errors);
+        Assert.Empty(registrationMail.Messages);
+
+        form["MobileNumber"] = "9001234567";
+        form["Password"] = "Testpass1!";
+        var sent = await client.PostAsync("/register", new FormUrlEncodedContent(form));
         Assert.Equal("/VerifyRegistration", sent.Headers.Location?.ToString());
         using (var scope = app.Services.CreateScope()) Assert.False(await scope.ServiceProvider.GetRequiredService<QMSPortalDbContext>().PortalUsers.AnyAsync(x => x.Username == "emailperson"));
         var verify = await Get("/VerifyRegistration"); Assert.Contains("Verify your email", verify);

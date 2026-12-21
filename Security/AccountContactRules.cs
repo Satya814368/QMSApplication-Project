@@ -4,17 +4,42 @@ using Microsoft.EntityFrameworkCore;
 using QMSApplication.Models;
 namespace QMSApplication.Security;
 
-public sealed class AccountContactRules(IConfiguration configuration)
+public sealed class AccountContactRules(IConfiguration configuration, QMSPortalDbContext? db = null)
 {
-    public string[] Domains => configuration.GetSection("Registration:AllowedEmailDomains").Get<string[]>()?
-        .Select(x => x.Trim().TrimStart('@').ToLowerInvariant()).Where(x => x.Length > 0).Distinct().ToArray() ?? [];
-    public string? EmailError(string? email)
+    internal static string? NormalizeDomain(string? input)
+    {
+        var domain = (input ?? "").Trim();
+        if (domain.StartsWith('@')) domain = domain[1..];
+        domain = domain.ToLowerInvariant();
+        return domain.Length <= 253 &&
+            Regex.IsMatch(domain, @"\A(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?\z")
+            ? domain : null;
+    }
+
+    private string[] ConfiguredDomains => (configuration.GetSection("Registration:AllowedEmailDomains").Get<string[]>() ?? [])
+        .Select(NormalizeDomain).OfType<string>().Distinct(StringComparer.Ordinal).OrderBy(d => d, StringComparer.Ordinal).ToArray();
+
+    public async Task<string[]> GetDomainsAsync()
+    {
+        if (db == null) return ConfiguredDomains;
+        var settings = await db.WorkspaceSettings.AsNoTracking()
+            .Where(s => s.Key == RegistrationDomainSettings.ManagedKey || s.Key.StartsWith(RegistrationDomainSettings.Prefix))
+            .Select(s => new { s.Key, s.Value }).ToListAsync();
+        if (!settings.Any(s => s.Key == RegistrationDomainSettings.ManagedKey)) return ConfiguredDomains;
+        return settings.Where(s => s.Key.StartsWith(RegistrationDomainSettings.Prefix, StringComparison.Ordinal))
+            .Select(s => NormalizeDomain(s.Value)).OfType<string>().Distinct(StringComparer.Ordinal)
+            .OrderBy(d => d, StringComparer.Ordinal).ToArray();
+    }
+
+    public string? EmailError(string? email) => ValidateEmail(email, ConfiguredDomains);
+    public async Task<string?> EmailErrorAsync(string? email) => ValidateEmail(email, await GetDomainsAsync());
+
+    private static string? ValidateEmail(string? email, string[] domains)
     {
         email = email?.Trim().ToLowerInvariant() ?? "";
         if (email.Length > 200 || !MailAddress.TryCreate(email, out var parsed) || parsed.Address != email ||
             !Regex.IsMatch(email, @"\A[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+(?:\.[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+)*@[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)+\z"))
             return "Enter a valid email address (name@company.com).";
-        var domains = Domains;
         if (domains.Length == 0) return "Company email domains are not configured. Contact Admin.";
         return domains.Contains(parsed.Host, StringComparer.OrdinalIgnoreCase) ? null : "Use an approved company email address: " + string.Join(", ", domains.Select(x => "@" + x)) + ".";
     }

@@ -24,7 +24,7 @@ public class RegistrationOtpTests
         await using var f = await Fixture.Create(); var pending = await f.Start();
         Assert.NotNull(pending.Id); Assert.Null(pending.Error); Assert.Empty(await f.Db.PortalUsers.ToListAsync());
         var row = await f.Db.RegistrationChallenges.SingleAsync(); var sent = Assert.Single(f.Email.Messages);
-        Assert.Matches("^[0-9]{6}$", sent.Code); Assert.NotEqual(sent.Code, row.CodeHash); Assert.NotEqual("StrongPassword123!", row.PasswordHash);
+        Assert.Matches("^[0-9]{6}$", sent.Code); Assert.NotEqual(sent.Code, row.CodeHash); Assert.NotEqual("Testpass1!", row.PasswordHash);
         Assert.Equal("person@example.test", sent.Email); Assert.NotEqual(f.Owner, row.OwnerHash);
         var status = await f.Service.Get(row.Id, f.Owner); Assert.Equal("p***@example.test", status!.MaskedEmail);
     }
@@ -102,16 +102,37 @@ public class RegistrationOtpTests
         await using var f = await Fixture.Create(); Assert.Null((await f.Service.Start("bad user", "Name", "bademail", "123", "short", f.Owner)).Id);
         Assert.Empty(f.Email.Messages); Assert.Empty(await f.Db.PortalUsers.ToListAsync());
     }
+    [Theory]
+    [InlineData("123456789", "Testpass1!", RegistrationInputRules.MobileError)]
+    [InlineData("12345678901", "Testpass1!", RegistrationInputRules.MobileError)]
+    [InlineData("123456789x", "Testpass1!", RegistrationInputRules.MobileError)]
+    [InlineData("+919876543210", "Testpass1!", RegistrationInputRules.MobileError)]
+    [InlineData("9876543210", "testpass1!", RegistrationInputRules.PasswordError)]
+    [InlineData("9876543210", "TESTPASS1!", RegistrationInputRules.PasswordError)]
+    [InlineData("9876543210", "Testpass!!", RegistrationInputRules.PasswordError)]
+    [InlineData("9876543210", "Testpass12", RegistrationInputRules.PasswordError)]
+    [InlineData("9876543210", "Testpas1!", RegistrationInputRules.PasswordError)]
+    [InlineData("9876543210", "Testpass12!", RegistrationInputRules.PasswordError)]
+    public async Task InvalidMobileOrPasswordDoesNotCreateOrSendAChallenge(string mobile, string password, string error)
+    {
+        await using var f = await Fixture.Create();
+        var result = await f.Service.Start("person", "Test Person", "person@example.test", mobile, password, f.Owner);
+        Assert.Null(result.Id);
+        Assert.Equal(error, result.Error);
+        Assert.Empty(f.Email.Messages);
+        Assert.False(await f.Db.RegistrationChallenges.AnyAsync());
+    }
+
     [Fact] public async Task RejectsNonCompanyAndDuplicateIdentityFieldsBeforeSendingOtp()
     {
         await using var f = await Fixture.Create();
         f.Db.PortalUsers.Add(new PortalUser { Username = "Existing", Email = "existing@example.test", MobileNumber = "+91 98765 43210", FullName = "Existing Person" });
         await f.Db.SaveChangesAsync();
-        Task<(Guid? Id, string? Error)> Start(string username, string email, string phone) => f.Service.Start(username, "Person Name", email, phone, "StrongPassword123!", f.Owner);
-        Assert.Contains("approved company", (await Start("newperson", "new@gmail.com", "123456789")).Error);
-        Assert.Contains("approved company", (await Start("newperson", "new@example.test.evil.com", "123456789")).Error);
-        Assert.Equal("Username is already registered.", (await Start("EXISTING", "new@example.test", "123456789")).Error);
-        Assert.Equal("Email address is already registered.", (await Start("newperson", "EXISTING@example.test", "123456789")).Error);
+        Task<(Guid? Id, string? Error)> Start(string username, string email, string phone) => f.Service.Start(username, "Person Name", email, phone, "Testpass1!", f.Owner);
+        Assert.Contains("approved company", (await Start("newperson", "new@gmail.com", "1234567890")).Error);
+        Assert.Contains("approved company", (await Start("newperson", "new@example.test.evil.com", "1234567890")).Error);
+        Assert.Equal("Username is already registered.", (await Start("EXISTING", "new@example.test", "1234567890")).Error);
+        Assert.Equal("Email address is already registered.", (await Start("newperson", "EXISTING@example.test", "1234567890")).Error);
         Assert.Equal("Phone number is already registered.", (await Start("newperson", "new@example.test", "9876543210")).Error);
         Assert.Empty(f.Email.Messages);
     }
@@ -143,7 +164,7 @@ public class RegistrationOtpTests
             var c = new SqliteConnection("Data Source=:memory:;Foreign Keys=True"); await c.OpenAsync(); c.CreateCollation("ascii_general_ci", (a,b) => string.Compare(a,b,StringComparison.OrdinalIgnoreCase));
             var db = new QMSPortalDbContext(new DbContextOptionsBuilder<QMSPortalDbContext>().UseSqlite(c).Options); await db.Database.EnsureCreatedAsync(); return new Fixture(c, db);
         }
-        public Task<(Guid? Id, string? Error)> Start() => Service.Start("person", "Test Person", "person@example.test", "123456789", "StrongPassword123!", Owner);
+        public Task<(Guid? Id, string? Error)> Start() => Service.Start("person", "Test Person", "person@example.test", "1234567890", "Testpass1!", Owner);
         public async ValueTask DisposeAsync() { await Db.DisposeAsync(); await _connection.DisposeAsync(); }
     }
 }

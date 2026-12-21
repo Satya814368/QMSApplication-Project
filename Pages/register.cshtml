@@ -16,9 +16,13 @@ else
     <label asp-for="LastName">Last name</label><input asp-for="LastName" class="form-control mb-3" autocomplete="family-name" required maxlength="99" />
     <label asp-for="Username"></label><input asp-for="Username" class="form-control mb-3" autocomplete="username" required maxlength="100" />
     <label asp-for="Email">Company email address</label><input asp-for="Email" type="email" class="form-control" autocomplete="email" required maxlength="200" placeholder="name@company.com" aria-describedby="company-email-help" />
-    <div id="company-email-help" class="form-text mb-3">@(Model.AllowedDomains.Length == 0 ? "Contact Admin to configure approved company email domains." : "Accepted domains: " + string.Join(", ", Model.AllowedDomains.Select(d => "@" + d)))</div>
-    <label asp-for="MobileNumber">Mobile number</label><input asp-for="MobileNumber" class="form-control mb-3" autocomplete="tel" required maxlength="20" />
-    <label for="Password">Password (12–128 characters)</label><input name="Password" id="Password" type="password" class="form-control mb-3" minlength="12" maxlength="128" autocomplete="new-password" required />
+    <div id="company-email-help" class="form-text mb-3">@(Model.AllowedDomains.Length == 0 ? "Registration is unavailable until an Admin adds an approved email domain in Manage Users." : "Accepted domains: " + string.Join(", ", Model.AllowedDomains.Select(d => "@" + d)))</div>
+    <label asp-for="MobileNumber">Mobile number</label>
+    <input asp-for="MobileNumber" type="tel" inputmode="numeric" class="form-control" autocomplete="tel-national" aria-describedby="mobile-number-help" />
+    <div id="mobile-number-help" class="form-text mb-3">Enter 10 digits without spaces or a country code.</div>
+    <label for="Password">Password (exactly 10 characters)</label>
+    <input name="Password" id="Password" type="password" class="form-control" autocomplete="new-password" aria-describedby="registration-password-help" />
+    <div id="registration-password-help" class="form-text mb-3">Use at least one uppercase letter, one lowercase letter, one digit, and one special character. No spaces.</div>
     <p class="text-muted">Complete the OTP step, then Admin reviews your registration and assigns your role and team.</p>
     <button class="btn btn-primary" disabled="@(!Model.EmailConfigured || Model.AllowedDomains.Length == 0)">@(Model.IsDemo ? "Continue to demo OTP" : "Send verification code")</button>
     </form>

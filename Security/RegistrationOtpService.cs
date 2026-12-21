@@ -17,7 +17,7 @@ public sealed class RegistrationOtpService
     private readonly TimeProvider _clock;
     private readonly DemoRegistrationService? _demo;
     private readonly AccountContactRules _contactRules;
-    public string[] AllowedDomains => _contactRules.Domains;
+    public Task<string[]> GetAllowedDomainsAsync() => _contactRules.GetDomainsAsync();
     public RegistrationOtpService(QMSPortalDbContext db, IRegistrationEmailSender email, TimeProvider clock, DemoRegistrationService? demo = null, AccountContactRules? contactRules = null)
     { _db = db; _email = email; _clock = clock; _demo = demo; _contactRules = contactRules ?? new AccountContactRules(new ConfigurationBuilder().Build()); }
     public bool CanSend => _email.IsConfigured;
@@ -40,13 +40,13 @@ public sealed class RegistrationOtpService
     public async Task<(Guid? Id, string? Error)> Start(string username, string fullName, string email, string phone, string password, string owner)
     {
         if (!CanSend) return (null, "Registration email is not configured. Contact Admin to configure OTP delivery; no account has been created.");
-        username = username.Trim(); fullName = fullName.Trim(); email = email.Trim().ToLowerInvariant(); phone = phone.Trim();
-        if (_contactRules.EmailError(email) is { } emailError) return (null, emailError);
-        if (AccountContactRules.NormalizePhone(phone) == null) return (null, "Enter a valid phone number (7–15 digits).");
+        username = username.Trim(); fullName = fullName.Trim(); email = email.Trim().ToLowerInvariant();
+        if (await _contactRules.EmailErrorAsync(email) is { } emailError) return (null, emailError);
+        if (RegistrationInputRules.Validate(phone, password) is { } inputError) return (null, inputError);
         if (!Regex.IsMatch(username, @"\A[A-Za-z0-9_.-]{3,100}\z") || fullName.Length is < 1 or > 200 ||
             email.Length > 200 || !new System.ComponentModel.DataAnnotations.EmailAddressAttribute().IsValid(email) ||
-            phone.Length is < 1 or > 20 || password.Length is < 12 or > 128 || owner.Length is < 40 or > 100)
-            return (null, "Review the registration details and use a password between 12 and 128 characters.");
+            owner.Length is < 40 or > 100)
+            return (null, "Review the registration details and try again.");
         if (IsDemo) return _demo == null ? (null, "Demo registration service is unavailable.") : await _demo.Start(username, fullName, email, phone, password, owner);
         await using var tx = await _db.Database.BeginTransactionAsync(IsolationLevel.Serializable);
         try
@@ -96,6 +96,7 @@ public sealed class RegistrationOtpService
             var c = await _db.RegistrationChallenges.SingleOrDefaultAsync(x => x.Id == id);
             if (c == null || !Owns(c, owner) || !SameMode(c) || c.IsConsumed || c.AttemptCount >= 5 || c.CreatedAtUtc < Now.AddMinutes(-30))
                 return "This registration has expired or is locked. Start again.";
+            if (await _contactRules.EmailErrorAsync(c.Email) is { } emailError) return emailError;
             if (c.LastSentAtUtc > Now.AddSeconds(-60)) return "Wait 60 seconds before resending the code.";
             if (c.SendCount >= 3 || await EmailLimit(c.Email)) return "The email limit has been reached. Start again later.";
             var error = await Send(c, owner); await _db.SaveChangesAsync(); await tx.CommitAsync(); return error;
@@ -134,7 +135,7 @@ public sealed class RegistrationOtpService
                 await _db.SaveChangesAsync(); await tx.CommitAsync();
                 return c.IsConsumed ? "Too many incorrect codes. Start registration again." : $"Incorrect code. {5 - c.AttemptCount} attempt(s) remaining.";
             }
-            if (_contactRules.EmailError(c.Email) is { } emailError) return emailError;
+            if (await _contactRules.EmailErrorAsync(c.Email) is { } emailError) return emailError;
             if (await Duplicate(c) is { } duplicate) return duplicate;
             var user = new PortalUser { Username = c.Username, FullName = c.FullName, Email = c.Email, MobileNumber = c.MobileNumber,
                 PasswordHash = c.PasswordHash, Role = "User", IsApproved = false, IsActive = false };

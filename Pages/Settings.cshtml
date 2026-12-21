@@ -33,18 +33,12 @@
 </aside>
 <section class="panel">
 @if(Model.Section == "profile") {
-<h2>My Profile</h2><p class="muted">Edit your own display name and mobile number. Role and department are managed by Admin.</p>
-<form method="post" asp-page-handler="Profile">
-<div class="settings-field"><label for="fullName">Full name</label><input id="fullName" name="fullName" maxlength="200" required value="@Model.CurrentUser.FullName" /></div>
-<div class="settings-field"><label for="mobileNumber">Mobile number</label><input id="mobileNumber" name="mobileNumber" maxlength="20" value="@Model.CurrentUser.MobileNumber" /></div>
-<div class="settings-field"><label>Username</label><div class="readonly">@Model.CurrentUser.Username</div></div>
-<div class="settings-field"><label>Email</label><div class="readonly">@Model.CurrentUser.Email</div></div>
-<div class="settings-field"><label>Role</label><div class="readonly">@Model.CurrentUser.Role</div></div>
-<button class="btn-save" type="submit">Save Profile</button></form>
+<h2>My Profile</h2><p class="muted">View your account details or use the profile editor to update them.</p>
+<a asp-page="/MyProfile" class="btn btn-outline-primary">Open My Profile</a>
 } else if(Model.Section == "security") {
 <h2>Security</h2><p>Use the existing verified password recovery process to reset your password.</p>
 <a asp-page="/forgotpassword">Reset password with email verification</a>
-<p class="muted" style="margin-top:20px">Email changes, active-session management and two-factor login are not implemented in this release. SMTP secrets are never exposed here.</p>
+<p class="muted" style="margin-top:20px">Use My Profile to update your email address.</p>
 } else if(Model.Section == "appearance") {
 <h2>Appearance &amp; Preferences</h2><p class="muted">Customize your portal theme, language and date format. System follows your device appearance.</p>
 <form method="post" asp-page-handler="Preferences" class="preferences-form">

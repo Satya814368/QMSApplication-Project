@@ -111,7 +111,7 @@ public class DemoRegistrationTests
             await db.Database.ExecuteSqlRawAsync("DROP TABLE RegistrationChallenges");
             return new(c, db);
         }
-        public Task<(Guid? Id, string? Error)> Start() => Service.Start("demo", "Demo Person", "demo@example.test", "123456789", "StrongPassword123!", Owner);
+        public Task<(Guid? Id, string? Error)> Start() => Service.Start("demo", "Demo Person", "demo@example.test", "1234567890", "Testpass1!", Owner);
         public async ValueTask DisposeAsync() { await Db.DisposeAsync(); await _connection.DisposeAsync(); _cache.Dispose(); }
     }
     private class Options : IOptionsMonitor<RegistrationEmailOptions>

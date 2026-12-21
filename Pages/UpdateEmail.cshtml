@@ -1,30 +1,51 @@
 @page
 @model QMSApplication.Pages.UpdateEmailModel
-@{ ViewData["Title"] = "Update email"; }
-<div class="card p-4 mx-auto" style="max-width:560px">
-    <h1 class="h3 mb-3">Update email address</h1>
-    <p class="text-muted">Current email: <strong>@(Model.RegisteredEmail ?? "Not provided")</strong></p>
-    @if (Model.Error != null) { <p class="small text-danger fw-semibold" role="alert">@Model.Error</p> }
-    @if (Model.PendingEmail != null) {
-        <p>A six-digit OTP was sent to <strong>@Model.PendingEmail</strong>. Your current email will remain unchanged until verification succeeds.</p>
-        <form method="post" asp-page-handler="Verify">
-            <label asp-for="Code" class="form-label">Email verification code</label>
-            <input asp-for="Code" class="form-control mb-3" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" required />
-            <button class="btn btn-primary" type="submit">Verify OTP &amp; update email</button>
+@{ ViewData["Title"] = "Edit profile"; }
+<div class="card p-4 mx-auto" style="max-width:620px">
+    <h1 class="h3 mb-4">Edit profile</h1>
+    <section aria-labelledby="profile-details-heading">
+        <h2 class="h5" id="profile-details-heading">Personal details</h2>
+        @if (Model.ProfileError != null) { <p class="small text-danger fw-semibold" role="alert">@Model.ProfileError</p> }
+        <form method="post" asp-page-handler="SaveProfile">
+            <input asp-for="ProfileVersion" type="hidden" />
+            <label asp-for="FullName" class="form-label">Full name</label>
+            <input asp-for="FullName" class="form-control mb-3" maxlength="200" autocomplete="name" required />
+            <label asp-for="Username" class="form-label">Username</label>
+            <input asp-for="Username" class="form-control mb-3" maxlength="100" autocomplete="username" required />
+            <label asp-for="MobileNumber" class="form-label">Mobile number</label>
+            <input asp-for="MobileNumber" type="tel" inputmode="numeric" class="form-control mb-3" maxlength="20" autocomplete="tel-national" />
+            <p class="small text-muted">You’ll confirm your current password on the next page before these details are saved.</p>
+            <button type="submit" class="btn btn-primary">Continue to password confirmation</button>
         </form>
-        <form method="post" asp-page-handler="Cancel" class="mt-2"><button type="submit" class="btn btn-outline-secondary">Cancel / request another code</button></form>
-        <p class="small text-muted mt-3">OTP expires in 5 minutes. Maximum 5 attempts.</p>
-    } else {
-        @if (!Model.Ready) { <p class="alert alert-warning">Ask Admin to configure approved company email domains and SMTP email delivery.</p> }
-        <form method="post" asp-page-handler="Send">
-            <label asp-for="NewEmail" class="form-label">New company email</label>
-            <input asp-for="NewEmail" type="email" class="form-control" autocomplete="email" maxlength="200" placeholder="name@company.com" required />
-            <div class="form-text mb-3">@(Model.Domains.Length == 0 ? "Company domains not configured." : "Accepted: " + string.Join(", ", Model.Domains.Select(d => "@" + d)))</div>
-            <label asp-for="CurrentPassword" class="form-label">Current password</label>
-            <input asp-for="CurrentPassword" type="password" class="form-control mb-3" autocomplete="current-password" maxlength="128" required />
-            <button type="submit" class="btn btn-primary" disabled="@(!Model.Ready)">Send OTP to new email</button>
-        </form>
-        <p class="small text-muted mt-3">Only verified company email addresses can be saved. Other signed-in sessions will be invalidated when your email changes.</p>
-    }
-    <a asp-page="/MyProfile" class="mt-3">Back to my profile</a>
+    </section>
+    <hr class="my-4" />
+    <section aria-labelledby="profile-email-heading">
+        <h2 class="h5" id="profile-email-heading">Email address</h2>
+        <p class="text-muted">Current email: <strong>@(Model.RegisteredEmail ?? "Not provided")</strong></p>
+        @if (Model.EmailError != null) { <p class="small text-danger fw-semibold" role="alert">@Model.EmailError</p> }
+        @if (Model.PendingEmail != null)
+        {
+            <p>A six-digit OTP was sent to <strong>@Model.PendingEmail</strong>. Your email changes only after verification.</p>
+            <form method="post" asp-page-handler="Verify">
+                <label asp-for="Code" class="form-label">Email verification code</label>
+                <input asp-for="Code" class="form-control mb-3" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" required />
+                <button class="btn btn-primary" type="submit">Verify OTP &amp; update email</button>
+            </form>
+            <form method="post" asp-page-handler="Cancel" class="mt-2">
+                <button type="submit" class="btn btn-outline-secondary">Cancel verification</button>
+            </form>
+            <p class="small text-muted mt-3">OTP expires in 5 minutes. Maximum 5 attempts.</p>
+        }
+        else
+        {
+            @if (!Model.Ready) { <p class="alert alert-warning">Ask an Admin to configure approved company domains and email delivery.</p> }
+            <form method="post" asp-page-handler="Send">
+                <label asp-for="NewEmail" class="form-label">New company email</label>
+                <input asp-for="NewEmail" type="email" class="form-control" autocomplete="email" maxlength="200" placeholder="name@company.com" required />
+                <div class="form-text mb-3">@(Model.Domains.Length == 0 ? "Company domains not configured." : "Accepted: " + string.Join(", ", Model.Domains.Select(d => "@" + d)))</div>
+                <button type="submit" class="btn btn-primary" disabled="@(!Model.Ready)">Send OTP to new email</button>
+            </form>
+        }
+    </section>
+    <a asp-page="/MyProfile" class="mt-4">Back to my profile</a>
 </div>

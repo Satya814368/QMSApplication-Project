@@ -1,0 +1,29 @@
+@page
+@model QMSApplication.Pages.ConfirmProfileChangeModel
+@{ ViewData["Title"] = "Confirm profile changes"; }
+<div class="card p-4 mx-auto" style="max-width:520px">
+    <h1 class="h3 mb-3">Confirm profile changes</h1>
+    @if (Model.Error != null)
+    {
+        <p class="text-danger" role="alert">@Model.Error</p>
+    }
+    @if (Model.HasDraft)
+    {
+        <p>Enter your current password to save your full name, username, and mobile number.</p>
+        <form method="post">
+            <input asp-for="DraftId" type="hidden" />
+            <label asp-for="CurrentPassword" class="form-label">Current password</label>
+            <input asp-for="CurrentPassword" type="password" class="form-control mb-3"
+                   autocomplete="current-password" maxlength="128" required />
+            <button type="submit" class="btn btn-primary">Confirm and save</button>
+        </form>
+        <form method="post" asp-page-handler="Cancel" class="mt-3">
+            <button type="submit" class="btn btn-outline-secondary">Cancel changes</button>
+        </form>
+    }
+    else
+    {
+        <p>These changes have expired or the profile has changed. Enter your details again to continue.</p>
+        <a asp-page="/UpdateEmail">Back to Edit profile</a>
+    }
+</div>
