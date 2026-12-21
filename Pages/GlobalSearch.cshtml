@@ -10,10 +10,10 @@
 
     <h1>Global Search</h1>
 
-    <form method="get" style="margin-bottom:25px;">
+    <form method="get" data-auto-filter asp-page="/GlobalSearch" style="margin-bottom:25px;">
 
         <input type="text"
-               name="Query"
+               id="global-search-query" name="Query" aria-label="Search milestones and deliverables"
                value="@Model.Query"
                placeholder="Search Record ID, Milestone, Deliverable, Assigned To or Status"
                style="width:400px;

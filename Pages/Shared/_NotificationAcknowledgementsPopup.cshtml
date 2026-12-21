@@ -4,11 +4,11 @@
     <h3 class="h5">@Model.Report.Selected.Title</h3>
 }
 <p class="text-muted">@(Model.IsAdmin ? "Select a department or team to view its members." : "Only members of the teams you manage or lead are shown.") Counts include active, approved recipients.</p>
-<form method="get" action="@Url.Page("/NotificationAdmin", "Acknowledgements")" data-acknowledgement-filters class="row g-3 mb-4">
+<form method="get" action="@Url.Page("/NotificationAdmin", "Acknowledgements")" data-acknowledgement-filters data-auto-filter class="row g-3 mb-4">
     <input type="hidden" name="id" value="@Model.Id" />
     @if (Model.IsAdmin)
     {
-        <div class="col-md-6"><label for="ack-department" class="form-label">Department</label><select name="departmentId" id="ack-department" class="form-select">
+        <div class="col-md-6"><label for="ack-department" class="form-label">Department</label><select name="departmentId" id="ack-department" data-filter-reset="teamId" class="form-select">
             <option value="" selected="@(!Model.DepartmentId.HasValue)">All departments</option><option value="0" selected="@(Model.DepartmentId == 0)">No department</option>
             @foreach (var department in Model.Report.Departments) { <option value="@department.Id" selected="@(Model.DepartmentId==department.Id)">@department.Name</option> }
         </select></div>

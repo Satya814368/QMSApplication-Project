@@ -121,7 +121,7 @@
 
         <h2>Filters</h2>
 
-        <form method="get">
+        <form method="get" data-auto-filter>
 
             <div class="filter-row">
 
@@ -135,7 +135,7 @@
 
                     <input type="date"
                            id="fromDate"
-                           name="FromDate" />
+                           name="FromDate" value="@(Model.FromDate?.ToString("yyyy-MM-dd"))" />
 
                 </div>
 
@@ -149,7 +149,7 @@
 
                     <input type="date"
                            id="toDate"
-                           name="ToDate" />
+                           name="ToDate" value="@(Model.ToDate?.ToString("yyyy-MM-dd"))" />
 
                 </div>
 
@@ -170,7 +170,7 @@
 
                         @foreach (var user in Model.ActiveUsers)
                         {
-                            <option value="@user.Username">
+                            <option value="@user.Username" selected="@(Model.AssignedTo == user.Username)">
                                 @user.FullName
                             </option>
                         }

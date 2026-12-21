@@ -32,10 +32,10 @@ else
         }
         else
         {
-            <form method="get" asp-page="/Reports" class="mr-panel mr-filters" id="mr-filter-form" aria-label="Report filters">
+            <form method="get" data-auto-filter asp-page="/Reports" class="mr-panel mr-filters" id="mr-filter-form" aria-label="Report filters">
                 <div class="mr-field">
                     <label for="mr-lead">Team Lead</label>
-                    <select class="form-select" id="mr-lead" name="leadId">
+                    <select class="form-select" id="mr-lead" name="leadId" data-filter-reset="employeeId">
                         <option value="">All Teams</option>
                         @foreach (var lead in Model.Leads)
                         {
@@ -186,10 +186,6 @@ else
             const root = document.getElementById('manager-reports');
             const form = root.querySelector('#mr-filter-form');
             if (!form) return;
-            const lead = root.querySelector('#mr-lead');
-            const employee = root.querySelector('#mr-employee');
-            lead.addEventListener('change', () => { employee.value = ''; form.submit(); });
-            employee.addEventListener('change', () => form.submit());
             root.querySelectorAll('[data-detail]').forEach(button => {
                 button.addEventListener('click', () => {
                     const row = document.getElementById(button.dataset.detail);

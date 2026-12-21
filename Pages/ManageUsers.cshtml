@@ -34,7 +34,7 @@
 
     <section class="mu-panel" aria-labelledby="mu-directory">
         <div class="mu-section-head"><div><h2 id="mu-directory">User directory</h2><p>Open an account to edit permissions or manage its status. Users reset passwords by email OTP.</p></div><span class="mu-count">@Model.Total @(Model.Total == 1 ? "result" : "results")</span></div>
-        <form method="get" asp-page="/ManageUsers" class="mu-filters">
+        <form method="get" data-auto-filter asp-page="/ManageUsers" class="mu-filters">
             <div><label for="filter-search">Search accounts</label><input class="form-control" id="filter-search" name="Search" type="search" maxlength="200" value="@Model.Search" placeholder="Name, username, or email" /></div>
             <div><label for="filter-role">Role</label><select class="form-select" id="filter-role" name="RoleFilter">
                 <option value="">All roles</option>

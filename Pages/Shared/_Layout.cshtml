@@ -116,10 +116,10 @@
                     <button type="button" id="portal-menu-toggle" class="qms-icon-button qms-menu-toggle" aria-controls="portal-sidebar" aria-expanded="false" aria-label="Open navigation"><partial name="_NavIcon" model='@("menu")' /></button>
                     <div><span class="qms-company-name">@title</span></div>
                 </div>
-                <form method="get" asp-page="/GlobalSearch" class="qms-global-search" role="search">
+                <form method="get" data-auto-filter asp-page="/GlobalSearch" class="qms-global-search" role="search">
                     <label for="portal-search" class="visually-hidden">Search milestones and deliverables</label>
                     <partial name="_NavIcon" model='@("search")' />
-                    <input type="search" id="portal-search" name="Query" placeholder="Search milestones, deliverables…" value="@Context.Request.Query["Query"]" />
+                    <input type="search" id="portal-search" name="Query" data-filter-focus="global-search-query" placeholder="Search milestones, deliverables…" value="@Context.Request.Query["Query"]" />
                     <button type="submit">Search</button>
                 </form>
                 <div class="qms-header-actions">
@@ -153,6 +153,7 @@
     <script src="~/lib/jquery/dist/jquery.min.js"></script>
     <script src="~/lib/bootstrap/dist/js/bootstrap.bundle.min.js"></script>
     <script src="~/js/site.js" asp-append-version="true"></script>
+    <script src="~/js/auto-filters.js" asp-append-version="true"></script>
     <script src="~/js/portal-shell.js" asp-append-version="true"></script>
     @await RenderSectionAsync("Scripts", required: false)
 <script src="~/js/guideline-updates.js" asp-append-version="true"></script>

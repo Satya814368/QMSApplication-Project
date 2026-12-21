@@ -74,9 +74,9 @@
         <h2 class="ts-title">Add a meeting, session or training</h2>
         @if (Model.RoleName == "Admin")
         {
-            <form method="get" action="#group-time" class="ts-form">
+            <form method="get" data-auto-filter action="#group-time" class="ts-form">
                 <div><label for="SelectedDepartment">Department</label>
-                <select asp-for="SelectedDepartment" required onchange="this.form.requestSubmit()">
+                <select asp-for="SelectedDepartment">
                     <option value="">Select department</option>
                     @foreach (var dept in Model.Employees.Where(u => u.Department != null).GroupBy(u => u.DepartmentId).OrderBy(g => g.First().Department!.Name))
                     {
