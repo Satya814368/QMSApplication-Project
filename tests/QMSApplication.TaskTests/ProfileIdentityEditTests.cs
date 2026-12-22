@@ -25,8 +25,11 @@ public class ProfileIdentityEditTests
         db.AddRange(user, other, assigned, legacy, untouched, acknowledgement);
         await db.SaveChangesAsync();
 
-        Assert.NotNull(await new ProfileIdentityEdit("New Name", "taken", null).Apply(db, user, validateOnly: true));
+        Assert.NotNull(await new ProfileIdentityEdit("New Name", "taken", "9123456789").Apply(db, user, validateOnly: true));
         Assert.NotNull(await new ProfileIdentityEdit("New Name", "new-worker", "9000000000").Apply(db, user, validateOnly: true));
+        foreach (var invalid in new[] { null, "", "123456789", "12345678901", "12345a7890", " 9123456789", "91234 56789", "９１２３４５６７８９" })
+            Assert.Equal(RegistrationInputRules.MobileError,
+                await new ProfileIdentityEdit("New Name", "new-worker", invalid).Apply(db, user, validateOnly: true));
         var edit = new ProfileIdentityEdit("New Name", "new-worker", "9123456789");
         Assert.Null(await edit.Apply(db, user, validateOnly: true));
         Assert.Equal("worker", user.Username);

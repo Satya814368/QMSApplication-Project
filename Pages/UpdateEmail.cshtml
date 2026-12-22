@@ -13,7 +13,11 @@
             <label asp-for="Username" class="form-label">Username</label>
             <input asp-for="Username" class="form-control mb-3" maxlength="100" autocomplete="username" required />
             <label asp-for="MobileNumber" class="form-label">Mobile number</label>
-            <input asp-for="MobileNumber" type="tel" inputmode="numeric" class="form-control mb-3" maxlength="20" autocomplete="tel-national" />
+            <input asp-for="MobileNumber" type="tel" inputmode="numeric" class="form-control" required
+                   pattern="@QMSApplication.Security.RegistrationInputRules.MobilePattern"
+                   autocomplete="tel-national" aria-describedby="profile-mobile-help"
+                   title="@QMSApplication.Security.RegistrationInputRules.MobileError" />
+            <div id="profile-mobile-help" class="form-text mb-3">Enter exactly 10 digits, without a country code, spaces, or dashes.</div>
             <p class="small text-muted">You’ll confirm your current password on the next page before these details are saved.</p>
             <button type="submit" class="btn btn-primary">Continue to password confirmation</button>
         </form>

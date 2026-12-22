@@ -5,9 +5,11 @@ namespace QMSApplication.Security;
 public static class RegistrationInputRules
 {
     public const string MobilePattern = @"[0-9]{10}";
-    public const string MobileError = "Enter a valid phone number (exactly 10 digits).";
-    public const string PasswordPattern = @"(?=.*[A-Z])(?=.*[a-z])(?=.*[0-9])(?=.*[^A-Za-z0-9])[!-~]{10}";
-    public const string PasswordError = "Enter exactly 10 characters, including an uppercase letter, a lowercase letter, a digit, and a special character. Do not use spaces.";
+    public const string MobileError = "Enter a valid phone number";
+    public const int PasswordMinLength = 10;
+    public const int PasswordMaxLength = 128;
+    public const string PasswordPattern = @"(?=.*[A-Z])(?=.*[a-z])(?=.*[0-9])(?=.*[^A-Za-z0-9])[!-~]{10,128}";
+    public const string PasswordError = "Create a strong password including an uppercase letter, a lowercase letter, a digit, and a special character. Do not use spaces.";
 
     public static string? Validate(string? mobile, string? password)
     {

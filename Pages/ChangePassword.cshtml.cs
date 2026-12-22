@@ -48,7 +48,7 @@ public class ChangePasswordModel(AccessService access, PasswordRecoveryOtpServic
         {
             if (!HasRequest) { ModelState.AddModelError("", "Request an OTP in this browser first.");return Page(); }
             if (Code?.Length != 6 || !Code.All(c => c is >= '0' and <= '9')) ModelState.AddModelError("", "Enter the six-digit OTP from your email.");
-            if (Password == null || Password.Length is < 12 or > 128) ModelState.AddModelError("", "Use a new password between 12 and 128 characters.");
+            if (!ProfilePasswordRules.IsValid(Password)) ModelState.AddModelError("", ProfilePasswordRules.Error);
             if (Password != ConfirmPassword) ModelState.AddModelError("", "Passwords do not match.");
             if (!ModelState.IsValid) return Page();
             var id = Guid.Parse(HttpContext.Session.GetString(ChallengeKey)!);var owner = HttpContext.Session.GetString(OwnerKey)!;

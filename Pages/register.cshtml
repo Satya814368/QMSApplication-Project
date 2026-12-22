@@ -20,9 +20,12 @@ else
     <label asp-for="MobileNumber">Mobile number</label>
     <input asp-for="MobileNumber" type="tel" inputmode="numeric" class="form-control" autocomplete="tel-national" aria-describedby="mobile-number-help" />
     <div id="mobile-number-help" class="form-text mb-3">Enter 10 digits without spaces or a country code.</div>
-    <label for="Password">Password (exactly 10 characters)</label>
-    <input name="Password" id="Password" type="password" class="form-control" autocomplete="new-password" aria-describedby="registration-password-help" />
-    <div id="registration-password-help" class="form-text mb-3">Use at least one uppercase letter, one lowercase letter, one digit, and one special character. No spaces.</div>
+    <label for="Password">Password (at least 10 characters)</label>
+    <input name="Password" id="Password" type="password" class="form-control" autocomplete="new-password" required
+           minlength="@QMSApplication.Security.RegistrationInputRules.PasswordMinLength"
+           maxlength="@QMSApplication.Security.RegistrationInputRules.PasswordMaxLength"
+           aria-describedby="registration-password-help" />
+    <div id="registration-password-help" class="form-text mb-3">@QMSApplication.Security.RegistrationInputRules.PasswordError</div>
     <p class="text-muted">Complete the OTP step, then Admin reviews your registration and assigns your role and team.</p>
     <button class="btn btn-primary" disabled="@(!Model.EmailConfigured || Model.AllowedDomains.Length == 0)">@(Model.IsDemo ? "Continue to demo OTP" : "Send verification code")</button>
     </form>

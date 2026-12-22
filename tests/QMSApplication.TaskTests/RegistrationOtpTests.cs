@@ -112,7 +112,6 @@ public class RegistrationOtpTests
     [InlineData("9876543210", "Testpass!!", RegistrationInputRules.PasswordError)]
     [InlineData("9876543210", "Testpass12", RegistrationInputRules.PasswordError)]
     [InlineData("9876543210", "Testpas1!", RegistrationInputRules.PasswordError)]
-    [InlineData("9876543210", "Testpass12!", RegistrationInputRules.PasswordError)]
     public async Task InvalidMobileOrPasswordDoesNotCreateOrSendAChallenge(string mobile, string password, string error)
     {
         await using var f = await Fixture.Create();
@@ -121,6 +120,21 @@ public class RegistrationOtpTests
         Assert.Equal(error, result.Error);
         Assert.Empty(f.Email.Messages);
         Assert.False(await f.Db.RegistrationChallenges.AnyAsync());
+    }
+
+    [Theory]
+    [InlineData(10, true)]
+    [InlineData(11, true)]
+    [InlineData(128, true)]
+    [InlineData(129, false)]
+    public async Task RegistrationPasswordLengthControlsWhetherOtpIsSent(int length, bool accepted)
+    {
+        await using var f = await Fixture.Create();
+        var password = "Ab1!" + new string('x', length - 4);
+        var result = await f.Service.Start("person", "Test Person", "person@example.test", "9876543210", password, f.Owner);
+        Assert.Equal(accepted, result.Id.HasValue);
+        Assert.Equal(accepted ? null : RegistrationInputRules.PasswordError, result.Error);
+        Assert.Equal(accepted ? 1 : 0, f.Email.Messages.Count());
     }
 
     [Fact] public async Task RejectsNonCompanyAndDuplicateIdentityFieldsBeforeSendingOtp()

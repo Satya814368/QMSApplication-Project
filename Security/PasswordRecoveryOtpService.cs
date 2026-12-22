@@ -94,16 +94,23 @@ public sealed class PasswordRecoveryOtpService(QMSPortalDbContext db, IRegistrat
         }
         catch (DbUpdateException) { db.ChangeTracker.Clear(); return InvalidCode; }
     }
-    // Compatibility for the existing signed-in Change Password flow.
+    // The signed-in Change Password page verifies and saves in a single submission.
     public async Task<string?> Reset(Guid id, string owner, string code, string password, string confirmation)
     {
-        if (password != confirmation || password.Length is < 12 or > 128) return "Passwords must match and contain 12 to 128 characters.";
+        if (!ProfilePasswordRules.IsValid(password)) return ProfilePasswordRules.Error;
+        if (password != confirmation) return "Passwords do not match.";
         var error = await Verify(id, owner, code);
-        return error ?? await ResetVerified(id, owner, password, confirmation);
+        return error ?? await SaveVerifiedPassword(id, owner, password);
     }
+
     public async Task<string?> ResetVerified(Guid id, string owner, string password, string confirmation)
     {
         if (password != confirmation || password.Length is < 12 or > 128) return "Passwords must match and contain 12 to 128 characters.";
+        return await SaveVerifiedPassword(id, owner, password);
+    }
+
+    private async Task<string?> SaveVerifiedPassword(Guid id, string owner, string password)
+    {
         await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable);
         try
         {

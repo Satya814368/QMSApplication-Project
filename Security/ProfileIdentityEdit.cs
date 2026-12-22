@@ -14,24 +14,23 @@ public sealed record ProfileIdentityEdit(string FullName, string Username, strin
     {
         var fullName = FullName.Trim();
         var username = Username.Trim();
-        var mobile = MobileNumber?.Trim();
+        var mobile = MobileNumber;
+        if (mobile is not { Length: 10 } || mobile.Any(c => c is < '0' or > '9'))
+            return RegistrationInputRules.MobileError;
         if (fullName.Length is < 2 or > 200) return "Enter a full name of 2–200 characters.";
         if (username != user.Username && (username.Length == 0 || !new RegularExpressionAttribute(UsernamePattern).IsValid(username)))
             return "Use 3–100 letters, digits, dots, underscores or hyphens for the username, or keep your existing username.";
         return await ApplyValidated(db, user, fullName, username, mobile, validateOnly);
     }
 
-    private async Task<string?> ApplyValidated(QMSPortalDbContext db, PortalUser user, string fullName, string username, string? mobile, bool validateOnly)
+    private async Task<string?> ApplyValidated(QMSPortalDbContext db, PortalUser user, string fullName, string username, string mobile, bool validateOnly)
     {
         var oldUsername = user.Username;
         var oldName = user.FullName;
         var oldMobile = user.MobileNumber;
-        if (string.IsNullOrEmpty(mobile)) mobile = null;
         var otherUsers = db.PortalUsers.Where(u => u.Id != user.Id);
-        if (mobile != oldMobile && mobile != null)
+        if (mobile != oldMobile)
         {
-            if (mobile.Length != 10 || mobile.Any(c => c is < '0' or > '9'))
-                return "Enter a valid phone number (exactly 10 digits).";
             var phones = await otherUsers.Where(u => u.MobileNumber != null).Select(u => u.MobileNumber).ToListAsync();
             if (phones.Any(p => AccountContactRules.NormalizePhone(p) == AccountContactRules.NormalizePhone(mobile)))
                 return "Phone number is already registered.";

@@ -58,12 +58,19 @@ public class ProfileSettingsHttpTests
         var csrf=await client.PostAsync("/ChangePassword?handler=Send",new FormUrlEncodedContent(new Dictionary<string,string>()));Assert.Equal(HttpStatusCode.BadRequest,csrf.StatusCode);Assert.Equal(0,mail.Sent);
         var sent=await Post(client,"/ChangePassword?handler=Send",new(){["Email"]="other@example.test",["userId"]="2"},Token(password));Assert.Equal(HttpStatusCode.Redirect,sent.StatusCode);Assert.Equal("person@example.test",mail.Recipient);
         var verify=await Get(client,"/ChangePassword");Assert.Contains("Verify OTP &amp; change password",verify);Assert.DoesNotContain(mail.Code,verify);
+        foreach (var invalid in new[] { "Abcdefghi!", "abcdefghij!", "ABCDEFGHIJ!", "Abcdefghijk", "Abcdefghi J" })
+        {
+            var rejected = await Post(client, "/ChangePassword?handler=Verify", new()
+                { ["Code"] = mail.Code, ["Password"] = invalid, ["ConfirmPassword"] = invalid }, Token(verify));
+            Assert.Equal(HttpStatusCode.OK, rejected.StatusCode);
+            Assert.Contains("Use 11 to 128 characters", await rejected.Content.ReadAsStringAsync());
+        }
         var wrong=mail.Code=="000000"?"111111":"000000";
-        var failed=await Post(client,"/ChangePassword?handler=Verify",new(){["Code"]=wrong,["Password"]="NewPassword12345!",["ConfirmPassword"]="NewPassword12345!"},Token(verify));var html=await failed.Content.ReadAsStringAsync();Assert.Contains("Invalid or expired",html);Assert.DoesNotContain("value=\"NewPassword12345!\"",html);
-        var done=await Post(client,"/ChangePassword?handler=Verify",new(){["Code"]=mail.Code,["Password"]="NewPassword12345!",["ConfirmPassword"]="NewPassword12345!"},Token(html));Assert.Equal(HttpStatusCode.OK,done.StatusCode);Assert.Contains("Your password has been updated",await done.Content.ReadAsStringAsync());
+        var failed=await Post(client,"/ChangePassword?handler=Verify",new(){["Code"]=wrong,["Password"]="Abcdefghij!",["ConfirmPassword"]="Abcdefghij!"},Token(verify));var html=await failed.Content.ReadAsStringAsync();Assert.Contains("Invalid or expired",html);Assert.DoesNotContain("value=\"Abcdefghij!\"",html);
+        var done=await Post(client,"/ChangePassword?handler=Verify",new(){["Code"]=mail.Code,["Password"]="Abcdefghij!",["ConfirmPassword"]="Abcdefghij!"},Token(html));Assert.Equal(HttpStatusCode.OK,done.StatusCode);Assert.Contains("Your password has been updated",await done.Content.ReadAsStringAsync());
         Assert.Equal("/Login",(await oldSession.GetAsync("/MyProfile")).Headers.Location?.ToString());Assert.Equal("/Login",(await client.GetAsync("/MyProfile")).Headers.Location?.ToString());
         using(var scope=app.Services.CreateScope()){var db=scope.ServiceProvider.GetRequiredService<QMSPortalDbContext>();var other=await db.PortalUsers.SingleAsync(u=>u.Username=="other");Assert.NotEqual(PasswordVerificationResult.Failed,new PasswordHasher<PortalUser>().VerifyHashedPassword(other,other.PasswordHash!,"OldPassword12345!"));}
-        var signin=await Get(client,"/Login");Assert.Equal(HttpStatusCode.Redirect,(await Post(client,"/Login",new(){["Username"]="person",["Password"]="NewPassword12345!"},Token(signin))).StatusCode);
+        var signin=await Get(client,"/Login");Assert.Equal(HttpStatusCode.Redirect,(await Post(client,"/Login",new(){["Username"]="person",["Password"]="Abcdefghij!"},Token(signin))).StatusCode);
         profile=await Get(client,"/MyProfile");Assert.Equal(HttpStatusCode.Redirect,(await Post(client,"/Dashboard?handler=Logout",new(),Token(profile))).StatusCode);Assert.Equal("/Login",(await client.GetAsync("/MyProfile")).Headers.Location?.ToString());
         await app.StopAsync();
     }
