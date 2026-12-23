@@ -17,42 +17,72 @@
         <div class="alert alert-info">No tasks are assigned to your account yet. Tasks appear here after a deliverable or target is assigned to you.</div>
     }
     <div class="mt-list-heading"><h2 class="h5 mb-0">Assigned work</h2><span class="text-muted">@Model.Deliverables.Count deliverables</span></div>
-    @foreach (var item in Model.Deliverables)
+    @if (Model.Deliverables.Count > 0)
     {
-        <section id="task-@item.Record.Id" class="card mb-3 mt-task" tabindex="-1">
-            <div class="card-body">
-                <div class="d-flex flex-wrap justify-content-between align-items-start gap-2">
-                    <div>
-                        <h2 class="h5 mb-1">@item.Record.DeliverableName <small class="text-muted">(@item.Record.RecordID)</small></h2>
-                        <p class="mb-2 text-muted">Milestone: @item.Record.MilestoneName · Department: @item.Record.DepartmentName</p>
-                    </div>
-                    <span class="badge mt-status">Deliverable: @(item.Record.Status ?? "Not Started")</span>
-                </div>
-                <p class="mt-meta mb-2"><strong>Due:</strong> @(item.Record.DeliverableTargetDate?.ToString("dd MMM yyyy") ?? "Not set") · <strong>Assignment:</strong> @(item.DirectlyAssigned ? "Deliverable" : "Language / target")</p>
-                @if (item.Languages.Count > 0)
-                {
-                    <p class="mb-2"><strong>Languages:</strong> @string.Join(", ", item.Languages.Distinct())</p>
-                }
-                @if (item.Targets.Count > 0)
-                {
-                    <div class="table-responsive"><table class="table align-middle mt-table">
-                        <thead><tr><th>Language</th><th>Target number</th><th>Task status</th><th>Progress</th></tr></thead>
-                        <tbody>
-                        @foreach (var target in item.Targets)
-                        {
-                            <tr><td>@target.Language</td><td>@target.Number</td><td>@target.Status</td><td>
-                                @if (target.Status == "Cancelled") { <span>—</span> }
-                                else {
-                                    <div class="mt-progress"><progress max="14" value="@target.CompletedSteps" aria-label="Completed workflow steps"></progress><span>@target.CompletedSteps/14 steps</span></div>
-                                }
-                            </td></tr>
-                        }
+        <div class="card mt-assigned-panel">
+            <div class="table-responsive">
+                <table class="table align-middle mt-table mt-assigned-table mb-0">
+                    <thead>
+                        <tr>
+                            <th scope="col">Record ID</th>
+                            <th scope="col">Milestone</th>
+                            <th scope="col">Department</th>
+                            <th scope="col">Due date</th>
+                            <th scope="col">Language</th>
+                            <th scope="col">Target number</th>
+                            <th scope="col">Task status</th>
+                            <th scope="col">Progress</th>
+                            <th scope="col">Action</th>
+                        </tr>
+                    </thead>
+                    @foreach (var item in Model.Deliverables)
+                    {
+                        var rowCount = Math.Max(1, item.Targets.Count);
+                        var recordTitle = $"{item.Record.DeliverableName} · Deliverable: {item.Record.Status ?? "Not Started"} · Assignment: {(item.DirectlyAssigned ? "Deliverable" : "Language / target")}";
+                        <tbody id="task-@item.Record.Id" class="mt-task" tabindex="-1">
+                            @for (var index = 0; index < rowCount; index++)
+                            {
+                                var target = index < item.Targets.Count ? item.Targets[index] : null;
+                                <tr>
+                                    @if (index == 0)
+                                    {
+                                        <td rowspan="@rowCount" class="mt-record-id" title="@recordTitle">@item.Record.RecordID</td>
+                                        <td rowspan="@rowCount">@item.Record.MilestoneName</td>
+                                        <td rowspan="@rowCount">@item.Record.DepartmentName</td>
+                                        <td rowspan="@rowCount" class="mt-due-date">@(item.Record.DeliverableTargetDate?.ToString("dd MMM yyyy") ?? "Not set")</td>
+                                    }
+                                    @if (target != null)
+                                    {
+                                        <td>@target.Language</td>
+                                        <td>@target.Number</td>
+                                        <td><span class="badge mt-status">@target.Status</span></td>
+                                        <td>
+                                            @if (target.Status == "Cancelled") { <span>—</span> }
+                                            else {
+                                                <div class="mt-progress"><progress max="14" value="@target.CompletedSteps" aria-label="Completed workflow steps"></progress><span>@target.CompletedSteps/14 steps</span></div>
+                                            }
+                                        </td>
+                                    }
+                                    else
+                                    {
+                                        <td>—</td>
+                                        <td>—</td>
+                                        <td>—</td>
+                                        <td>—</td>
+                                    }
+                                    @if (index == 0)
+                                    {
+                                        <td rowspan="@rowCount" class="mt-action">
+                                            <a class="btn btn-primary mt-open" asp-page="/MDTasks" asp-route-id="@item.Record.Id" asp-route-fromMyTasks="true">Open task details <span aria-hidden="true">&#8594;</span></a>
+                                        </td>
+                                    }
+                                </tr>
+                            }
                         </tbody>
-                    </table></div>
-                }
-                <a class="btn btn-primary mt-open" asp-page="/MDTasks" asp-route-id="@item.Record.Id" asp-route-fromMyTasks="true">Open task details <span aria-hidden="true">&#8594;</span></a>
+                    }
+                </table>
             </div>
-        </section>
+        </div>
     }
 </div>
 

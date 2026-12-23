@@ -68,10 +68,14 @@ namespace QMSApplication.Pages
                     entity.DeliverableType,
 
                 MilestoneTargetDate =
-                    entity.MilestoneTargetDateSource,
+                    entity.MilestoneTargetDate.HasValue
+                        ? entity.MilestoneTargetDate.Value.ToString("dd-MM-yyyy")
+                        : entity.MilestoneTargetDateSource,
 
                 DeliverableTargetDate =
-                    entity.DeliverableTargetDateSource,
+                    entity.DeliverableTargetDate.HasValue
+                        ? entity.DeliverableTargetDate.Value.ToString("dd-MM-yyyy")
+                        : entity.DeliverableTargetDateSource,
 
                 AssignedTo = entity.AssignedTo,
                 SourceAssignedTo = entity.SourceAssignedTo,
@@ -86,10 +90,14 @@ namespace QMSApplication.Pages
                     entity.DeviationReason,
 
                 DeliverableActualCompletedDate =
-                    entity.DeliverableActualCompletedDateSource,
+                    entity.DeliverableActualCompletedDate.HasValue
+                        ? entity.DeliverableActualCompletedDate.Value.ToString("dd-MM-yyyy")
+                        : entity.DeliverableActualCompletedDateSource,
 
                 MilestoneAchievedDate =
-                    entity.MilestoneAchievedDateSource,
+                    entity.MilestoneAchievedDate.HasValue
+                        ? entity.MilestoneAchievedDate.Value.ToString("dd-MM-yyyy")
+                        : entity.MilestoneAchievedDateSource,
 
                 Status =
                     status,
