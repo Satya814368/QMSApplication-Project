@@ -25,7 +25,15 @@
 .ts-tabs a{padding:9px 15px;text-decoration:none;border:1px solid #dbe3ed;border-bottom:0;border-radius:11px 11px 0 0;color:#163a65;background:#eff6ff}
 .ts-tabs a[aria-current="page"]{background:#fff;font-weight:700;color:#163a65;box-shadow:inset 0 3px #1d4ed8}
 .ts-edit-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:10px}
-.ts-required{color:#b91c1c}.ts-description-fields{display:flex;flex-wrap:wrap;gap:6px}.ts-description-fields>*{flex:1 1 140px;min-width:0}
+.ts-required{color:#b91c1c}
+.ts-description-fields{position:relative}
+.ts-description-fields.has-task-picker>input{padding-inline-end:2.8rem}
+.ts-task-picker{position:absolute;inset-block:1px;inset-inline-end:1px}
+.ts-task-toggle{height:100%;min-width:2.5rem;padding:0 .55rem;color:inherit;background:transparent;border:0;border-inline-start:1px solid #cbd5e1;border-radius:0 7px 7px 0}
+.ts-task-toggle:hover,.ts-task-toggle[aria-expanded="true"]{background:var(--bs-tertiary-bg)}
+.ts-task-toggle:focus-visible{outline:2px solid var(--bs-primary);outline-offset:-2px}
+.ts-task-menu{width:min(22rem,calc(100vw - 2rem));max-height:16rem;overflow-y:auto}
+.ts-task-menu .dropdown-item{white-space:normal;overflow-wrap:anywhere}
 .ts-wrap [hidden]{display:none!important}
 </style>
 <div class="ts-wrap">
@@ -231,17 +239,24 @@
             <div>
                 <label for="description">Task description</label>
                 <div class="ts-description-fields">
-                <input id="description" name="description" value="@(edit?.Description)" maxlength="120" required />
-                <div id="ts-task-picker" hidden>
-                    <label class="visually-hidden" for="task-choice">Select an assigned task</label>
-                    <select id="task-choice" name="taskChoice" disabled>
-                        <option value="">@(Model.AssignedTasks.Count > 0 ? "Select assigned task" : "No assigned tasks")</option>
-                        @foreach (var task in Model.AssignedTasks)
-                        {
-                            <option value="@task.Key" data-description="@task.Description">@task.Description</option>
-                        }
-                    </select>
-                </div>
+                    <input id="description" name="description" value="@(edit?.Description)" maxlength="120" required />
+                    <input type="hidden" id="task-choice" name="taskChoice" />
+                    <div class="ts-task-picker dropdown" id="ts-task-picker" hidden>
+                        <button type="button" id="ts-task-toggle" class="ts-task-toggle dropdown-toggle"
+                                data-bs-toggle="dropdown" aria-expanded="false" aria-controls="ts-task-menu"
+                                aria-label="Select an assigned task" title="Select an assigned task"></button>
+                        <ul id="ts-task-menu" class="ts-task-menu dropdown-menu dropdown-menu-end"
+                            aria-labelledby="ts-task-toggle">
+                            @if (Model.AssignedTasks.Count == 0)
+                            {
+                                <li><span class="dropdown-item-text text-muted">No assigned tasks</span></li>
+                            }
+                            @foreach (var task in Model.AssignedTasks)
+                            {
+                                <li><button type="button" class="dropdown-item" data-task-key="@task.Key">@task.Description</button></li>
+                            }
+                        </ul>
+                    </div>
                 </div>
             </div>
             <div><label for="day">Date</label><input type="date" id="day" name="day" value="@(edit == null ? dateValue : TimesheetsModel.Local(edit.StartUtc).ToString("yyyy-MM-dd"))" max="@dateValue" required /></div>

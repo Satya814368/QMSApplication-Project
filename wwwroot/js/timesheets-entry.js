@@ -30,13 +30,21 @@
         const end = byId('ts-end');
         const remarks = byId('remarks');
         const star = byId('remarks-star');
-        if (choice) {
-            choice.addEventListener('change', () => {
-                if (choice.value) description.value = choice.selectedOptions[0].dataset.description;
+        const toggle = byId('ts-task-toggle');
+        const menu = byId('ts-task-menu');
+        let pickedDescription = '';
+        if (toggle && choice && menu) {
+            menu.addEventListener('click', event => {
+                const item = event.target.closest('[data-task-key]');
+                if (!item || picker.hidden) return;
+                pickedDescription = item.textContent.trim();
+                description.value = pickedDescription;
+                choice.value = item.dataset.taskKey;
+                window.bootstrap?.Dropdown.getInstance(toggle)?.hide();
+                description.focus();
             });
             description.addEventListener('input', () => {
-                if (choice.value && choice.selectedOptions[0].dataset.description !== description.value)
-                    choice.value = '';
+                if (choice.value && pickedDescription !== description.value) choice.value = '';
             });
         }
         wireForm(form, () => {
@@ -46,9 +54,12 @@
             const timed = !leave && !work;
             for (const field of [hours, minutes]) field.disabled = field.parentElement.hidden = !work;
             for (const field of [start, end]) field.disabled = field.parentElement.hidden = !timed;
-            if (picker) {
-                picker.hidden = !work;
-                choice.disabled = !work || choice.options.length < 2;
+            if (picker && choice) {
+                const showPicker = work && !!window.bootstrap?.Dropdown;
+                if (!showPicker && toggle) window.bootstrap?.Dropdown.getInstance(toggle)?.hide();
+                picker.hidden = !showPicker;
+                description.parentElement.classList.toggle('has-task-picker', showPicker);
+                choice.disabled = !work;
                 if (!work) choice.value = '';
             }
 

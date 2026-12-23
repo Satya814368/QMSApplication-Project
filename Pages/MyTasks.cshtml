@@ -2,22 +2,54 @@
 @model QMSApplication.Pages.MyTasksModel
 @{
     ViewData["Title"] = "My Tasks";
+    var activeStatus = Model.ActiveStatus;
+    var visible = Model.Deliverables.Where(item => item.Matches(activeStatus)).ToList();
+    var cards = new[]
+    {
+        (Label: "Assigned deliverables", Filter: "all", Status: (string?)null, Count: Model.Deliverables.Count),
+        (Label: "In Progress", Filter: "in-progress", Status: MyTasksModel.InProgress, Count: Model.InProgressCount),
+        (Label: "Completed", Filter: "completed", Status: MyTasksModel.Completed, Count: Model.CompletedCount)
+    };
 }
 <link rel="stylesheet" href="~/css/my-tasks-workspace.css" asp-append-version="true" />
 <div class="container-fluid py-3 mytasks-workspace">
     <header class="mt-heading"><span class="mt-eyebrow">WORKSPACE / TASK MANAGEMENT</span><h1 class="h3 mb-2">My Tasks</h1>
     <p class="text-muted">Deliverables and targets available to your signed-in account.</p></header>
-    <div class="row g-3 mb-4">
-        <div class="col-md-4"><div class="card p-3 mt-metric"><span class="text-muted">Assigned deliverables</span><strong class="fs-3">@Model.Deliverables.Count</strong></div></div>
-        <div class="col-md-4"><div class="card p-3 mt-metric"><span class="text-muted">Language tasks</span><strong class="fs-3">@Model.TotalLanguageTasks</strong></div></div>
-        <div class="col-md-4"><div class="card p-3 mt-metric"><span class="text-muted">Targets</span><strong class="fs-3">@Model.TotalTargets</strong></div></div>
+    <nav class="row g-3 mb-4" aria-label="Filter assigned work">
+        @foreach (var card in cards)
+        {
+            <div class="col-md-4">
+                <a class="card p-3 mt-metric mt-filter-card" asp-page="/MyTasks" asp-route-status="@card.Filter" asp-route-sort="@Model.CurrentSort"
+                   aria-current="@(activeStatus == card.Status ? "page" : null)">
+                    <span class="text-muted">@card.Label</span><strong class="fs-3">@card.Count</strong>
+                </a>
+            </div>
+        }
+    </nav>
+    <div class="mt-list-heading">
+        <h2 class="h5 mb-0">@(activeStatus ?? "Assigned work")</h2>
+        <div class="mt-list-tools">
+            <span class="text-muted">@visible.Count @(visible.Count == 1 ? "deliverable" : "deliverables")</span>
+            <form method="get" asp-page="/MyTasks" class="mt-sort" data-auto-filter>
+                <input type="hidden" name="status" value="@Model.CurrentFilter" />
+                <label for="task-sort" class="text-muted">Sort by</label>
+                <select id="task-sort" name="sort" class="form-select form-select-sm">
+                    <option value="newest" selected="@(!Model.OldestFirst)">Newest first</option>
+                    <option value="oldest" selected="@Model.OldestFirst">Oldest first</option>
+                </select>
+                <noscript><button type="submit" class="btn btn-sm btn-outline-secondary">Apply</button></noscript>
+            </form>
+        </div>
     </div>
-    @if (Model.Deliverables.Count == 0)
+    @if (visible.Count == 0)
     {
-        <div class="alert alert-info">No tasks are assigned to your account yet. Tasks appear here after a deliverable or target is assigned to you.</div>
+        <div class="alert alert-info">
+            @(activeStatus == null
+                ? "No tasks are assigned to your account yet. Tasks appear here after a deliverable or target is assigned to you."
+                : $"No {activeStatus.ToLowerInvariant()} records match this view.")
+        </div>
     }
-    <div class="mt-list-heading"><h2 class="h5 mb-0">Assigned work</h2><span class="text-muted">@Model.Deliverables.Count deliverables</span></div>
-    @if (Model.Deliverables.Count > 0)
+    else
     {
         <div class="card mt-assigned-panel">
             <div class="table-responsive">
@@ -35,14 +67,15 @@
                             <th scope="col">Action</th>
                         </tr>
                     </thead>
-                    @foreach (var item in Model.Deliverables)
+                    @foreach (var item in visible)
                     {
-                        var rowCount = Math.Max(1, item.Targets.Count);
+                        var matchingTargets = item.MatchingTargets(activeStatus).ToList();
+                        var rowCount = Math.Max(1, matchingTargets.Count);
                         var recordTitle = $"{item.Record.DeliverableName} · Deliverable: {item.Record.Status ?? "Not Started"} · Assignment: {(item.DirectlyAssigned ? "Deliverable" : "Language / target")}";
                         <tbody id="task-@item.Record.Id" class="mt-task" tabindex="-1">
                             @for (var index = 0; index < rowCount; index++)
                             {
-                                var target = index < item.Targets.Count ? item.Targets[index] : null;
+                                var target = index < matchingTargets.Count ? matchingTargets[index] : null;
                                 <tr>
                                     @if (index == 0)
                                     {
@@ -67,7 +100,7 @@
                                     {
                                         <td>—</td>
                                         <td>—</td>
-                                        <td>—</td>
+                                        <td>@if (activeStatus != null) { <span class="badge mt-status">@activeStatus</span> } else { <span>—</span> }</td>
                                         <td>—</td>
                                     }
                                     @if (index == 0)
