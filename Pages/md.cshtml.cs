@@ -116,6 +116,7 @@ namespace QMSApplication.Pages
 
                 Records = Records
                     .Where(x =>
+                        ContainsIgnoreCase(x.RecordID, searchText) ||
                         ContainsIgnoreCase(x.MilestoneName, searchText) ||
                         ContainsIgnoreCase(x.DeliverableName, searchText) ||
                         ContainsIgnoreCase(x.AssignedTo, searchText) ||
