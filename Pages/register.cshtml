@@ -2,12 +2,6 @@
 @model QMSApplication.Pages.RegisterModel
 @{ ViewData["Title"] = "Register"; }
 <div class="card p-4 mx-auto" style="max-width:680px"><h1 class="h3">Create your account</h1>
-@if (Model.Verified)
-{
-    <div class="alert alert-success" role="status">Your OTP check is complete and your registration is submitted. Admin must approve and activate your account before you can sign in.</div>
-}
-else
-{
     @if (Model.IsDemo) { <div class="alert alert-warning">Demo OTP mode: the next page displays your code. No email is sent and your email address is not verified.</div> }
     else { <p>Enter your details, verify the code sent to your email, then wait for Admin approval.</p> }
     @if (!Model.EmailConfigured) { <div class="alert alert-warning" role="status">Email verification is required. Admin must configure registration email delivery before registration is available.</div> }
@@ -29,5 +23,4 @@ else
     <p class="text-muted">Complete the OTP step, then Admin reviews your registration and assigns your role and team.</p>
     <button class="btn btn-primary" disabled="@(!Model.EmailConfigured || Model.AllowedDomains.Length == 0)">@(Model.IsDemo ? "Continue to demo OTP" : "Send verification code")</button>
     </form>
-}
 <a asp-page="/Login" class="mt-3">Back to sign in</a></div>

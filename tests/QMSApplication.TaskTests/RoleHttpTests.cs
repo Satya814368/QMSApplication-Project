@@ -231,7 +231,7 @@ public class RoleHttpTests
         }
 
         var registration = await Get("/register?submitted=true");
-        Assert.Contains("Send verification code", registration); Assert.DoesNotContain("Registration received", registration);
+        Assert.Contains("Send verification code", registration); Assert.DoesNotContain("registration-success-dialog", registration);
         var form = new Dictionary<string, string> {
             { "FirstName", "Email" }, { "LastName", "Person" }, { "Username", "emailperson" }, { "Email", "emailperson@example.test" },
             { "MobileNumber", "900123456" }, { "Password", "Testpass12" }, { "Role", "Admin" }, { "__RequestVerificationToken", Token(registration) }
@@ -252,15 +252,26 @@ public class RoleHttpTests
         Assert.DoesNotContain(registrationMail.Messages.Last().Code, verify);
         var wrong = registrationMail.Messages.Last().Code == "123456" ? "654321" : "123456";
         var rejected = await client.PostAsync("/VerifyRegistration", new FormUrlEncodedContent(new Dictionary<string,string> { { "Code", wrong }, { "__RequestVerificationToken", Token(verify) } }));
-        Assert.Equal(HttpStatusCode.OK, rejected.StatusCode); Assert.Contains("Incorrect code", await rejected.Content.ReadAsStringAsync());
+        Assert.Equal(HttpStatusCode.OK, rejected.StatusCode); var rejection = await rejected.Content.ReadAsStringAsync();
+        Assert.Contains("Incorrect code", rejection);
+        Assert.DoesNotContain("registration-success-dialog", rejection);
         var completed = await client.PostAsync("/VerifyRegistration", new FormUrlEncodedContent(new Dictionary<string,string> { { "Code", registrationMail.Messages.Last().Code }, { "__RequestVerificationToken", Token(verify) } }));
-        Assert.Equal("/register", completed.Headers.Location?.ToString());
+        Assert.Equal(HttpStatusCode.OK, completed.StatusCode);
+        Assert.Null(completed.Headers.Location);
+        var confirmation = await completed.Content.ReadAsStringAsync();
+        Assert.Contains("id=\"registration-success-dialog\"", confirmation);
+        Assert.Contains("Successfully registered. Please wait for approval.", confirmation);
+        Assert.Contains("href=\"/Login\"", confirmation);
+        Assert.Contains(">Go back</a>", confirmation);
+        Assert.DoesNotContain("Create your account", confirmation);
+        Assert.DoesNotContain("Verify &amp; submit registration", confirmation);
         using (var scope = app.Services.CreateScope())
         {
             var user = await scope.ServiceProvider.GetRequiredService<QMSPortalDbContext>().PortalUsers.SingleAsync(x => x.Username == "emailperson");
             Assert.Equal("User", user.Role); Assert.False(user.IsApproved); Assert.False(user.IsActive);
         }
-        Assert.Contains("Your OTP check is complete", await Get("/register"));
+        Assert.DoesNotContain("registration-success-dialog", await Get("/VerifyRegistration"));
+        Assert.DoesNotContain("registration-success-dialog", await Get("/register"));
         await app.StopAsync();
     }
 }

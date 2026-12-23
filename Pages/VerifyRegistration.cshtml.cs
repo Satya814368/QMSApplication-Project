@@ -11,6 +11,7 @@ public class VerifyRegistrationModel : PageModel
     public string? Code { get; set; }
     public RegistrationOtpService.Status? Pending { get; private set; }
     public string? Message { get; private set; }
+    public bool RegistrationSucceeded { get; private set; }
     public bool IsDemo => _registration.IsDemo;
     public string? DemoCode => Pending != null ? _registration.DemoCode : null;
     private bool Session(out Guid id, out string owner)
@@ -38,8 +39,8 @@ public class VerifyRegistrationModel : PageModel
         HttpContext.Session.Remove(SmtpRegistrationEmailSender.DemoCodeSessionKey);
         HttpContext.Session.Remove(RegistrationOtpService.SessionChallenge);
         HttpContext.Session.Remove(RegistrationOtpService.SessionOwner);
-        TempData["RegistrationVerified"] = true;
-        return RedirectToPage("/register");
+        RegistrationSucceeded = true;
+        return Page();
     }
     public async Task<IActionResult> OnPostResendAsync()
     {

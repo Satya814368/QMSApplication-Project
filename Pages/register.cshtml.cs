@@ -17,15 +17,13 @@ public class RegisterModel : PageModel
     [BindProperty, Required(ErrorMessage = RegistrationInputRules.MobileError)]
     [RegularExpression(RegistrationInputRules.MobilePattern, ErrorMessage = RegistrationInputRules.MobileError)]
     public string MobileNumber { get; set; } = "";
-    public bool Verified { get; private set; }
     public bool IsDemo => _registration.IsDemo;
     public bool EmailConfigured => _registration.CanSend;
     public string[] AllowedDomains { get; private set; } = [];
     public async Task OnGetAsync()
     {
         Response.Headers["Cache-Control"] = "no-store";
-        Verified = TempData["RegistrationVerified"] is true;
-        if (!Verified) AllowedDomains = await _registration.GetAllowedDomainsAsync();
+        AllowedDomains = await _registration.GetAllowedDomainsAsync();
     }
     public async Task<IActionResult> OnPostAsync()
     {

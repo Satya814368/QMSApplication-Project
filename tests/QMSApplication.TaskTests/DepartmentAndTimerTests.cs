@@ -505,6 +505,97 @@ public class DepartmentAndTimerTests
         Assert.Equal(monday.AddDays(6), TimesheetsModel.WeekEnd(monday, new[] { saturday }));
     }
 
+    [Theory]
+    [InlineData("User")]
+    [InlineData("Team Lead")]
+    [InlineData("Manager")]
+    [InlineData("Admin")]
+    public async Task PersonalDraftChangesRequireOwnershipAndRespectRemarksAndLeaveRules(string role)
+    {
+        await using var fixture = await Fixture.Open();
+        var db = fixture.Db;
+        var owner = User("owner", role);
+        var other = User("other", "Admin");
+        db.AddRange(owner, other);
+        await db.SaveChangesAsync();
+        var page = await Timesheets(db, owner);
+
+        await page.OnPostRecordAsync("Work execution", "Over two hours", page.Today, 2, 1, " ", "Save");
+        Assert.Equal(TimesheetsModel.RemarksRequired, page.Notice);
+        Assert.Empty(await db.TimeEntries.ToListAsync());
+        await page.OnPostRecordAsync("Work execution", "Two hours", page.Today, 2, 0, null, "Save");
+        var original = await db.TimeEntries.SingleAsync();
+        await page.OnPostRecordAsync("Session", "Long session", page.Today, null, null, null, "Submit", "10:00", "12:01");
+        Assert.Equal(TimesheetsModel.RemarksRequired, page.Notice);
+        Assert.Single(await db.TimeEntries.ToListAsync());
+
+        var outsider = await Timesheets(db, other);
+        outsider.EditId = original.Id;
+        Assert.Null(outsider.EditingDraft);
+        await outsider.OnPostRecordAsync("Work review", "Other person's draft", page.Today, 1, 0, null, "Save", entryId: original.Id);
+        await outsider.OnPostDeleteDraftAsync(original.Id);
+        Assert.Equal("Two hours", original.Description);
+
+        await page.OnPostRecordAsync("Work review", "Revised", page.Today, 3, 0, "Reviewed files", "Save", entryId: original.Id);
+        Assert.Equal(180, original.WorkMinutes);
+        Assert.Equal("Revised", original.Description);
+        Assert.Equal("Draft", original.Status);
+
+        await page.OnPostRecordAsync("Leave-sick", "Sick leave", page.Today, null, null, null, "Save", entryId: original.Id);
+        Assert.Equal(0, original.WorkMinutes);
+        Assert.Equal(original.StartUtc, original.EndUtc);
+        await page.OnPostDeleteDraftAsync(original.Id);
+        Assert.Empty(await db.TimeEntries.ToListAsync());
+        Assert.Contains(await db.TimeEntryAudits.ToListAsync(), a => a.EntryId == original.Id && a.Action == "Delete draft");
+    }
+
+    [Fact]
+    public async Task ManagerCanApproveOwnSubmittedEntryWithoutDepartment()
+    {
+        await using var fixture = await Fixture.Open();
+        var db = fixture.Db;
+        var manager = User("manager", "Manager");
+        db.Add(manager);
+        await db.SaveChangesAsync();
+        var page = await Timesheets(db, manager);
+        await page.OnPostRecordAsync("Work execution", "My work", page.Today, 1, 0, null, "Save");
+        var entry = await db.TimeEntries.SingleAsync();
+        await page.OnPostReviewAsync(entry.Id, true, null);
+        Assert.Equal("Draft", entry.Status);
+        await page.OnPostSubmitAsync(entry.Id);
+        await page.OnPostDeleteDraftAsync(entry.Id);
+        await page.OnPostReviewAsync(entry.Id, false, null);
+        Assert.Equal("Submitted", entry.Status);
+        await page.OnPostReviewAsync(entry.Id, true, null);
+        Assert.Equal("Approved", entry.Status);
+        Assert.Equal(manager.Id, entry.ReviewedById);
+        Assert.Contains(await db.TimeEntryAudits.ToListAsync(), a => a.EntryId == entry.Id && a.Action == "Self approve");
+    }
+
+    [Fact]
+    public async Task TeamLeadTaskPickerOnlyListsAndAcceptsPersonalAssignments()
+    {
+        await using var fixture = await Fixture.Open();
+        var db = fixture.Db;
+        var lead = User("lead", "Team Lead");
+        var other = User("other");
+        var record = new MDEntity { RecordID = "MD-TEST" };
+        var language = new DeliverableTask { Deliverable = record, AssignedUser = lead, Language = "English" };
+        var own = Target(language, lead, "OWN");
+        var notOwn = Target(language, other, "OTHER");
+        var noTarget = new DeliverableTask { Deliverable = record, AssignedUser = lead, Language = "French" };
+        db.AddRange(own, notOwn, noTarget);
+        await db.SaveChangesAsync();
+        var page = await Timesheets(db, lead);
+        Assert.Contains(page.AssignedTasks, x => x.Key == $"target:{own.Id}");
+        Assert.Contains(page.AssignedTasks, x => x.Key == $"task:{noTarget.Id}");
+        Assert.DoesNotContain(page.AssignedTasks, x => x.Key == $"target:{notOwn.Id}");
+        await page.OnPostRecordAsync("Work execution", "Other", page.Today, 1, 0, null, "Save", taskChoice: $"target:{notOwn.Id}");
+        Assert.Empty(await db.TimeEntries.ToListAsync());
+        await page.OnPostRecordAsync("Work execution", "My target", page.Today, 1, 0, null, "Save", taskChoice: $"target:{own.Id}");
+        Assert.Equal(own.Id, (await db.TimeEntries.SingleAsync()).TargetId);
+    }
+
     private static async Task<TimesheetsModel> Timesheets(QMSPortalDbContext db, PortalUser actor)
     {
         var http = new DefaultHttpContext();
