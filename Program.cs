@@ -13,6 +13,7 @@ builder.Services.AddSingleton<QMSApplication.Security.DemoRegistrationStore>();
 builder.Services.AddScoped<QMSApplication.Security.DemoRegistrationService>();
 builder.Services.Configure<QMSApplication.Security.RegistrationEmailOptions>(builder.Configuration.GetSection("RegistrationEmail"));
 builder.Services.AddScoped<QMSApplication.Security.IRegistrationEmailSender, QMSApplication.Security.SmtpRegistrationEmailSender>();
+builder.Services.AddScoped<QMSApplication.Security.TaskAssignmentEmailSender>();
 builder.Services.AddScoped<QMSApplication.Security.RegistrationOtpService>();
 builder.Services.AddScoped<QMSApplication.Security.PasswordRecoveryOtpService>();
 builder.Services.AddSingleton(TimeProvider.System);

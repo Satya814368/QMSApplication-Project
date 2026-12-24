@@ -1,4 +1,5 @@
-﻿using Microsoft.AspNetCore.Mvc;
+using QMSApplication.Security;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 using Microsoft.EntityFrameworkCore;
 using QMSApplication.Models;
@@ -131,6 +132,8 @@ public class MDCreateModel : PageModel
             });
             await _db.SaveChangesAsync(); await transaction.CommitAsync();
             TempData["SuccessMessage"] = $"Deliverable {entity.RecordID} and {result.Tasks.Count} language tasks saved.";
+            var sender = HttpContext.RequestServices.GetService<TaskAssignmentEmailSender>();
+            if (sender != null) TempData["SuccessMessage"] = (string)TempData["SuccessMessage"]! + await sender.SendAsync(entity, result.Tasks.SelectMany(t => t.Targets.Select(x => (x.AssignedUserId, t.Language, x.TargetNumber))), ActiveUsers, _actor!);
             return RedirectToPage("/MDTasks", new { id = entity.Id });
         }
         catch (DbUpdateException)

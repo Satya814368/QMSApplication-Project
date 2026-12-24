@@ -1,3 +1,4 @@
+using QMSApplication.Security;
 using System.ComponentModel.DataAnnotations;
 using System.Text.Json;
 using Microsoft.AspNetCore.Mvc;
@@ -78,6 +79,8 @@ public class MDTasksModel : PageModel
                 { t.Language, t.AssignedUserId, Targets = t.Targets.Select(x => x.TargetNumber) }));
             await _db.SaveChangesAsync(); await transaction.CommitAsync();
             TempData["SuccessMessage"] = "Language tasks added.";
+            var sender = HttpContext.RequestServices.GetService<TaskAssignmentEmailSender>();
+            if (sender != null) TempData["SuccessMessage"] = (string)TempData["SuccessMessage"]! + await sender.SendAsync(Deliverable, result.Tasks.SelectMany(t => t.Targets.Select(x => (x.AssignedUserId, t.Language, x.TargetNumber))), ActiveUsers, _actor!);
             return RedirectToPage(new { id, fromMyTasks = FromMyTasks });
         }
         catch (DbUpdateException)
@@ -131,6 +134,7 @@ public class MDTasksModel : PageModel
             if (!CanManage && (StepStatus == "Not Started" || targets.Any(t => TaskWorkflow.NextStep(t) != StepNumber)))
             { ModelState.AddModelError("", "Complete the earliest unfinished step before proceeding. Completed steps cannot be changed."); return Page(); }
         }
+        var changedAssignments = targets.Where(t => UpdateAction == "Assign" && !t.IsCancelled && t.AssignedUserId != NewAssignedUserId).ToList();
         var totalMinutes = (long)(Hours ?? 0) * 60 + (Minutes ?? 0);
         var allocation = TaskWorkflow.SplitMinutes(totalMinutes, targets.Count);
         await using var transaction = await _db.Database.BeginTransactionAsync();
@@ -161,6 +165,8 @@ public class MDTasksModel : PageModel
             TempData["SuccessMessage"] = UpdateAction == "Progress"
                 ? $"Updated {targets.Count} target(s). {TaskWorkflow.Duration(totalMinutes)} additional time distributed in total."
                 : $"Updated {targets.Count} target(s).";
+            var sender = HttpContext.RequestServices.GetService<TaskAssignmentEmailSender>();
+            if (sender != null) TempData["SuccessMessage"] = (string)TempData["SuccessMessage"]! + await sender.SendAsync(Deliverable, changedAssignments.Select(t => (t.AssignedUserId, t.Task.Language, t.TargetNumber)), ActiveUsers, _actor!);
             return RedirectToPage(new { id, fromMyTasks = FromMyTasks });
         }
         catch (DbUpdateConcurrencyException)
