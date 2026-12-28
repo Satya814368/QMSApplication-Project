@@ -101,7 +101,7 @@ public sealed class DemoRegistrationService(QMSPortalDbContext db, DemoRegistrat
                 var user = new PortalUser { Username = c.Username, FullName = c.FullName, Email = c.Email, MobileNumber = c.MobileNumber,
                     PasswordHash = c.PasswordHash, Role = "User", IsActive = false, IsApproved = false };
                 db.PortalUsers.Add(user);
-                db.TeamAuditEvents.Add(new TeamAuditEvent { TimestampUtc = Now, Username = c.Username,
+                db.ApplicationAuditEvents.Add(new ApplicationAuditEvent { TimestampUtc = Now, Username = c.Username,
                     Action = "Registration pending approval", DetailsJson = "{\"EmailVerified\":false,\"VerificationMode\":\"Demo\"}" });
                 await db.SaveChangesAsync(); await tx.CommitAsync(); Remove(p); return null;
             }

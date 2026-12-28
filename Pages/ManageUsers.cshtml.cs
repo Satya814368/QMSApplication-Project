@@ -28,8 +28,7 @@ public class ManageUsersModel : PageModel
     public List<PortalUser> Users { get; private set; } = new();
     public List<Department> Departments { get; private set; } = new();
     public Dictionary<long, int> DepartmentUserCounts { get; private set; } = new();
-    public Dictionary<long, int> DepartmentTeamCounts { get; private set; } = new();
-    public List<TeamAuditEvent> Audit { get; private set; } = new();
+    public List<ApplicationAuditEvent> Audit { get; private set; } = new();
     [BindProperty(SupportsGet = true)]
     public string? Search { get; set; }
 
@@ -89,10 +88,6 @@ public class ManageUsersModel : PageModel
         };
         Departments = await _db.Departments.AsNoTracking().OrderBy(x => x.Name).ToListAsync();
         if (DepartmentFilter is < 0) DepartmentFilter = null;
-        DepartmentTeamCounts = await _db.Teams.AsNoTracking().Where(t => t.DepartmentId.HasValue)
-            .GroupBy(t => t.DepartmentId!.Value).Select(g => new { Id = g.Key, Count = g.Count() })
-            .ToDictionaryAsync(g => g.Id, g => g.Count);
-
         var accounts = _db.PortalUsers.AsNoTracking();
         DepartmentUserCounts = await accounts.Where(u => u.DepartmentId.HasValue)
             .GroupBy(u => u.DepartmentId!.Value).Select(g => new { Id = g.Key, Count = g.Count() })
@@ -133,10 +128,10 @@ public class ManageUsersModel : PageModel
         PageNumber = Math.Clamp(PageNumber, 1, Pages);
         Users = await q.OrderBy(x => x.Username).ThenBy(x => x.Id).Skip((PageNumber - 1) * PageSize).Take(PageSize)
             .Select(x => new PortalUser { Id = x.Id, Username = x.Username, FullName = x.FullName, Email = x.Email, Role = x.Role,
-                IsActive = x.IsActive, IsApproved = x.IsApproved, Version = x.Version, DepartmentId = x.DepartmentId,
+                IsActive = x.IsActive, IsApproved = x.IsApproved, Version = x.Version, DepartmentId = x.DepartmentId, TeamLeadId = x.TeamLeadId,
                 ManagerDepartmentScope = x.ManagerDepartmentScope }).ToListAsync();
         ApprovedEmailDomains = await _contactRules.GetDomainsAsync();
-        Audit = await _db.TeamAuditEvents.AsNoTracking().Where(x => x.Action.Contains("Account") || x.Action.Contains("Password") || x.Action.Contains("Registration") || x.Action.Contains("Department")).OrderByDescending(x => x.Id).Take(50).ToListAsync();
+        Audit = await _db.ApplicationAuditEvents.AsNoTracking().Where(x => x.Action.Contains("Account") || x.Action.Contains("Password") || x.Action.Contains("Registration") || x.Action.Contains("Department")).OrderByDescending(x => x.Id).Take(50).ToListAsync();
     }
 
     public async Task<IActionResult> OnGetAsync()
@@ -189,7 +184,7 @@ public class ManageUsersModel : PageModel
         if (error == null)
         {
             if (DepartmentFilter == departmentId) DepartmentFilter = null;
-            TempData["AccountSuccess"] = "Department deleted. User accounts, teams, and work were kept.";
+            TempData["AccountSuccess"] = "Department deleted. User accounts and work were kept.";
             return ReturnToDirectory();
         }
         ModelState.AddModelError("", error);
@@ -230,18 +225,9 @@ public class ManageUsersModel : PageModel
         else
         {
             var normalized = name.ToUpperInvariant();
-            if (await _db.Teams.AnyAsync(t => t.NormalizedName == normalized))
-            {
-                ModelState.AddModelError("", "A team with this name already exists. Choose a different department name or review the existing team.");
-                await Load(); return Page();
-            }
             var department = new Department { Name = name, NormalizedName = normalized };
             _db.Departments.Add(department);
-            _db.Teams.Add(new Team { Name = name, NormalizedName = normalized, Department = department,
-                CreatedAtUtc = DateTime.UtcNow, CreatedBy = _actor!.Username });
-            _db.TeamAuditEvents.Add(new TeamAuditEvent { TimestampUtc = DateTime.UtcNow, Username = _actor!.Username,
-                Action = "Team created with department", DetailsJson = System.Text.Json.JsonSerializer.Serialize(new { Name = name }) });
-            _db.TeamAuditEvents.Add(new TeamAuditEvent { TimestampUtc = DateTime.UtcNow, Username = _actor!.Username, Action = "Department created", DetailsJson = System.Text.Json.JsonSerializer.Serialize(new { Name = name }) });
+            _db.ApplicationAuditEvents.Add(new ApplicationAuditEvent { TimestampUtc = DateTime.UtcNow, Username = _actor!.Username, Action = "Department created", DetailsJson = System.Text.Json.JsonSerializer.Serialize(new { Name = name }) });
             try
             {
                 await _db.SaveChangesAsync();

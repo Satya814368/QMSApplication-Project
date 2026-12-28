@@ -92,19 +92,15 @@ public class ReportsModel(QMSPortalDbContext db) : PageModel
             .ToListAsync();
         users = users.Where(AccessService.KnownRole).ToList();
         var people = users.ToDictionary(u => u.Id, u => new Person(u.Id, u.Username, Name(u)));
-        var teams = await db.Teams.AsNoTracking().Where(t => t.DepartmentId == departmentId).ToListAsync();
-        var teamLeads = teams.Where(t => t.LeadUserId.HasValue && users.Any(u =>
-            u.Id == t.LeadUserId.Value && AccessService.Role(u) == "Team Lead")).ToList();
-        Leads = teamLeads.Select(t => new LeadOption(t.LeadUserId!.Value, people[t.LeadUserId.Value].Name))
+        Leads = users.Where(u => AccessService.Role(u) == "Team Lead")
+            .Select(u => new LeadOption(u.Id, people[u.Id].Name))
             .DistinctBy(t => t.Id).OrderBy(t => t.Name).ToList();
 
         var allowed = people.Keys.ToHashSet();
         if (leadId.HasValue)
         {
-            var teamIds = teamLeads.Where(t => t.LeadUserId == leadId).Select(t => t.Id).ToList();
-            if (teamIds.Count == 0) return StatusCode(403);
-            var memberIds = await db.TeamMemberships.AsNoTracking()
-                .Where(m => teamIds.Contains(m.TeamId)).Select(m => m.UserId).ToListAsync();
+            if (!Leads.Any(l => l.Id == leadId)) return StatusCode(403);
+            var memberIds = users.Where(u => u.TeamLeadId == leadId).Select(u => u.Id).ToList();
             memberIds.Add(leadId.Value); // Include the Team Lead's own timesheets.
             allowed.IntersectWith(memberIds);
         }
@@ -112,12 +108,7 @@ public class ReportsModel(QMSPortalDbContext db) : PageModel
         if (employeeId.HasValue && !allowed.Contains(employeeId.Value)) return StatusCode(403);
         if (employeeId.HasValue) allowed.IntersectWith(new[] { employeeId.Value });
 
-        // An owning team's department takes precedence. Unmapped records can be included
-        // only when their stored department name matches the Manager's actual department.
-        var departmentKey = department.Name.Trim().ToUpperInvariant();
-        var recordsQuery = db.MDRecords.AsNoTracking().Where(r =>
-            (r.TeamId.HasValue && r.Team!.DepartmentId == departmentId) ||
-            (!r.TeamId.HasValue && r.DepartmentName != null && r.DepartmentName.Trim().ToUpper() == departmentKey));
+        var recordsQuery = db.MDRecords.AsNoTracking().Where(r => r.OwningDepartmentId == departmentId);
         var records = await recordsQuery.Select(r => new { r.Id, r.RecordID, r.MilestoneName, r.AssignedTo })
             .OrderBy(r => r.RecordID).ThenBy(r => r.Id).ToListAsync();
         var scopedRecordIds = recordsQuery.Select(r => r.Id);
@@ -316,7 +307,7 @@ public class ReportsModel(QMSPortalDbContext db) : PageModel
         Header(summary, ["Report", "Value"]);
         summary.Cell(2, 1).Value = "Department"; summary.Cell(2, 2).Value = DepartmentName;
         summary.Cell(3, 1).Value = "Scope"; summary.Cell(3, 2).Value = scopeLabel;
-        summary.Cell(4, 1).Value = "Team Lead"; summary.Cell(4, 2).Value = Leads.FirstOrDefault(l => l.Id == LeadId)?.Name ?? "All Teams";
+        summary.Cell(4, 1).Value = "Team Lead"; summary.Cell(4, 2).Value = Leads.FirstOrDefault(l => l.Id == LeadId)?.Name ?? "All Team Leads";
         summary.Cell(5, 1).Value = "Employee"; summary.Cell(5, 2).Value = Employees.FirstOrDefault(p => p.Id == EmployeeId)?.Name ?? "All Employees";
         summary.Cell(6, 1).Value = "Period (IST)"; summary.Cell(6, 2).Value = start.HasValue ? $"{start:dd MMM yyyy} – {end:dd MMM yyyy}" : "All Records";
         summary.Cell(7, 1).Value = "Recorded entries"; summary.Cell(7, 2).Value = rows.Count;

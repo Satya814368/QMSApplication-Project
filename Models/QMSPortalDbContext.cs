@@ -23,10 +23,7 @@ namespace QMSApplication.Models
         public DbSet<DeliverableTask> DeliverableTasks { get; set; } = null!;
         public DbSet<DeliverableTarget> DeliverableTargets { get; set; } = null!;
         public DbSet<TargetProgressStep> TargetProgressSteps { get; set; } = null!;
-        public DbSet<Team> Teams { get; set; } = null!;
-        public DbSet<TeamManager> TeamManagers { get; set; } = null!;
-        public DbSet<TeamMembership> TeamMemberships { get; set; } = null!;
-        public DbSet<TeamAuditEvent> TeamAuditEvents { get; set; } = null!;
+        public DbSet<ApplicationAuditEvent> ApplicationAuditEvents { get; set; } = null!;
         public DbSet<Department> Departments { get; set; } = null!;
         public DbSet<UserPreference> UserPreferences { get; set; } = null!;
         public DbSet<WorkspaceSetting> WorkspaceSettings { get; set; } = null!;
@@ -119,7 +116,13 @@ namespace QMSApplication.Models
                 .HasIndex(x => x.NormalizedName)
                 .IsUnique();
 
-            // Portal users
+            modelBuilder.Entity<PortalUser>().HasOne<PortalUser>().WithMany()
+            .HasForeignKey(u => u.TeamLeadId).OnDelete(DeleteBehavior.Restrict);
+        modelBuilder.Entity<MDEntity>().HasIndex(r => r.OwningDepartmentId);
+            modelBuilder.Entity<MDEntity>().HasOne<Department>().WithMany()
+                .HasForeignKey(r => r.OwningDepartmentId).OnDelete(DeleteBehavior.Restrict);
+
+        // Portal users
             modelBuilder.Entity<PortalUser>(b =>
             {
                 b.Property(x => x.Version).IsConcurrencyToken();
@@ -129,13 +132,6 @@ namespace QMSApplication.Models
                     .HasForeignKey(x => x.DepartmentId)
                     .OnDelete(DeleteBehavior.Restrict);
             });
-
-            // Team department relationship
-            modelBuilder.Entity<Team>()
-                .HasOne(x => x.Department)
-                .WithMany()
-                .HasForeignKey(x => x.DepartmentId)
-                .OnDelete(DeleteBehavior.Restrict);
 
             // Password reset requests
             modelBuilder.Entity<PasswordResetRequest>(b =>
@@ -149,60 +145,6 @@ namespace QMSApplication.Models
                     .HasForeignKey(x => x.UserId)
                     .OnDelete(DeleteBehavior.Restrict);
             });
-
-            // Teams
-            modelBuilder.Entity<Team>(b =>
-            {
-                b.HasIndex(x => x.NormalizedName).IsUnique();
-                b.HasIndex(x => x.LeadUserId).IsUnique();
-                b.Property(x => x.Version).IsConcurrencyToken();
-
-                b.HasOne(x => x.LeadUser)
-                    .WithMany()
-                    .HasForeignKey(x => x.LeadUserId)
-                    .OnDelete(DeleteBehavior.Restrict);
-            });
-
-            // Team managers
-            modelBuilder.Entity<TeamManager>(b =>
-            {
-                b.HasKey(x => new { x.TeamId, x.UserId });
-
-                b.HasOne(x => x.Team)
-                    .WithMany()
-                    .HasForeignKey(x => x.TeamId)
-                    .OnDelete(DeleteBehavior.Restrict);
-
-                b.HasOne(x => x.User)
-                    .WithMany()
-                    .HasForeignKey(x => x.UserId)
-                    .OnDelete(DeleteBehavior.Restrict);
-            });
-
-            // Team membership
-            modelBuilder.Entity<TeamMembership>(b =>
-            {
-                b.HasKey(x => x.UserId);
-                b.Property(x => x.UserId).ValueGeneratedNever();
-                b.Property(x => x.Version).IsConcurrencyToken();
-
-                b.HasOne(x => x.Team)
-                    .WithMany()
-                    .HasForeignKey(x => x.TeamId)
-                    .OnDelete(DeleteBehavior.Restrict);
-
-                b.HasOne(x => x.User)
-                    .WithMany()
-                    .HasForeignKey(x => x.UserId)
-                    .OnDelete(DeleteBehavior.Restrict);
-            });
-
-            // Deliverable owning team
-            modelBuilder.Entity<MDEntity>()
-                .HasOne(x => x.Team)
-                .WithMany()
-                .HasForeignKey(x => x.TeamId)
-                .OnDelete(DeleteBehavior.Restrict);
 
             // Deliverable tasks
             modelBuilder.Entity<DeliverableTask>(b =>

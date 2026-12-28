@@ -124,7 +124,7 @@ public sealed class PasswordRecoveryOtpService(QMSPortalDbContext db, IRegistrat
             { pending.IsConsumed = true;pending.CodeHash = "";pending.Version = Guid.NewGuid(); }
             foreach (var grant in await db.PasswordResetRequests.Where(x => x.UserId == user.Id && !x.IsClosed).ToListAsync())
             { grant.IsClosed = true;grant.Version = Guid.NewGuid(); }
-            db.TeamAuditEvents.Add(new TeamAuditEvent { TimestampUtc = now,Username = user.Username,
+            db.ApplicationAuditEvents.Add(new ApplicationAuditEvent { TimestampUtc = now,Username = user.Username,
                 Action = "Password reset completed by email OTP",DetailsJson = JsonSerializer.Serialize(new { UserId = user.Id }) });
             await db.SaveChangesAsync();await tx.CommitAsync();return null;
         }

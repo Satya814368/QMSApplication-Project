@@ -12,8 +12,8 @@ namespace QMSApplication.Pages
         private readonly MDExcelImporter _importer;
         private readonly QMSPortalDbContext _db;
 
-        public List<Team> AvailableTeams { get; set; } = new();
-        [BindProperty] public long? TeamId { get; set; }
+        public List<Department> AvailableDepartments { get; set; } = new();
+        [BindProperty] public long? OwningDepartmentId { get; set; }
         public string Message { get; set; } = "";
         [BindProperty] public bool HistoricalImport { get; set; } = true;
         [BindProperty]
@@ -31,7 +31,7 @@ namespace QMSApplication.Pages
             var actor = await access.Current(HttpContext);
             if (actor == null) return RedirectToPage("/Login");
             if (QMSApplication.Security.AccessService.Role(actor) is not ("Admin" or "Manager")) return RedirectToPage("/AccessDenied");
-            AvailableTeams = await access.ManagedTeams(actor).OrderBy(x => x.Name).ToListAsync();
+            AvailableDepartments = await access.WorkDepartments(actor).OrderBy(x => x.Name).ToListAsync();
             return null;
         }
 
@@ -45,7 +45,7 @@ namespace QMSApplication.Pages
         {
             var denied = await CheckAccessAsync();
             if (denied != null) return denied;
-            if (!AvailableTeams.Any(x => x.Id == TeamId)) { Message = "Choose a team you manage."; return Page(); }
+            if (!AvailableDepartments.Any(x => x.Id == OwningDepartmentId)) { Message = "Choose an authorized department."; return Page(); }
             if (ExcelFile != null && ExcelFile.Length > 20 * 1024 * 1024) { Message = "Use a file no larger than 20 MB."; return Page(); }
             if (ExcelFile == null || ExcelFile.Length == 0)
             {
@@ -64,7 +64,7 @@ namespace QMSApplication.Pages
             try
             {
                 int importedCount =
-                    await _importer.ImportAsync(ExcelFile, TeamId!.Value, HttpContext.Session.GetString("Username")!, HistoricalImport);
+                    await _importer.ImportAsync(ExcelFile, OwningDepartmentId!.Value, HttpContext.Session.GetString("Username")!, HistoricalImport);
                 await transaction.CommitAsync();
 
                 Message =

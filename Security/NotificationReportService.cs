@@ -21,12 +21,13 @@ public sealed class NotificationReportService(QMSPortalDbContext db)
         var aliases = Aliases(role);
         return context.Notifications.AsNoTracking().Where(n => n.IsPublished && (n.TargetRole == null || n.TargetRole.Trim() == "" || aliases.Contains(n.TargetRole.Trim().ToLower())));
     }
+    public sealed record LeadOption(long Id, string Name);
     public sealed class Report
     {
         public bool Forbidden { get; set; }
         public string? Error { get; set; }
         public List<Department> Departments { get; set; } = new();
-        public List<Team> Teams { get; set; } = new();
+        public List<LeadOption> Teams { get; set; } = new();
         public List<Notification> Notifications { get; set; } = new();
         public Notification? Selected { get; set; }
         public List<Recipient> Recipients { get; set; } = new();
@@ -43,17 +44,18 @@ public sealed class NotificationReportService(QMSPortalDbContext db)
         result.Departments = admin ? await db.Departments.AsNoTracking().OrderBy(x => x.Name).ToListAsync() : new();
         if (departmentId.HasValue && departmentId != 0 && !result.Departments.Any(x => x.Id == departmentId))
         { result.Error = "Choose an existing department."; return result; }
-        var teamsQuery = new AccessService(db).ManagedTeams(actor).AsNoTracking();
-        // Admin's department filter concerns people's Admin-assigned departments, including unassigned members.
-        result.Teams = await teamsQuery.OrderBy(x => x.Name).ToListAsync();
-        var teamIds = result.Teams.Select(x => x.Id).ToList();
-        if (teamId.HasValue && !teamIds.Contains(teamId.Value)) { result.Forbidden = true; return result; }
-        var scopeIds = teamId.HasValue ? new List<long> { teamId.Value } : teamIds;
-        var membershipIds = db.TeamMemberships.Where(x => scopeIds.Contains(x.TeamId)).Select(x => x.UserId);
-        var managerIds = db.TeamManagers.Where(x => scopeIds.Contains(x.TeamId)).Select(x => x.UserId);
-        var leadIds = db.Teams.Where(x => scopeIds.Contains(x.Id)).Select(x => x.LeadUserId);
+        var role = AccessService.Role(actor);
+        var aliases = Aliases("Team Lead");
+        result.Teams = await db.PortalUsers.AsNoTracking().Where(u => u.IsActive && u.IsApproved &&
+            u.DepartmentId.HasValue && aliases.Contains(u.Role.Trim().ToLower()) &&
+            (admin || u.DepartmentId == actor.DepartmentId) && (role != "Team Lead" || u.Id == actor.Id) &&
+            (!departmentId.HasValue || u.DepartmentId == departmentId))
+            .OrderBy(u => u.FullName).Select(u => new LeadOption(u.Id, u.FullName)).ToListAsync();
+        if (teamId.HasValue && !result.Teams.Any(t => t.Id == teamId)) { result.Forbidden = true; return result; }
         IQueryable<PortalUser> query = db.PortalUsers.AsNoTracking().Include(x => x.Department).Where(x => x.IsActive && x.IsApproved);
-        if (!admin || teamId.HasValue) query = query.Where(x => membershipIds.Contains(x.Id) || managerIds.Contains(x.Id) || leadIds.Contains(x.Id));
+        if (!admin) query = query.Where(u => actor.DepartmentId.HasValue && u.DepartmentId == actor.DepartmentId);
+        if (role == "Team Lead") teamId = actor.Id;
+        if (teamId.HasValue) query = query.Where(u => u.Id == teamId || u.TeamLeadId == teamId);
         if (departmentId.HasValue) query = departmentId == 0 ? query.Where(x => x.DepartmentId == null) : query.Where(x => x.DepartmentId == departmentId);
         var users = (await query.OrderBy(x => x.FullName).ThenBy(x => x.Username).ToListAsync()).Where(AccessService.KnownRole).ToList();
         var published = await db.Notifications.AsNoTracking().Where(x => x.IsPublished).OrderByDescending(x => x.NotificationDateUtc).ThenByDescending(x => x.Id).ToListAsync();
@@ -67,16 +69,13 @@ public sealed class NotificationReportService(QMSPortalDbContext db)
         var selectedRevision = result.Selected.Revision ?? 0;
         var statuses = await db.NotificationUserStatuses.AsNoTracking()
             .Where(x => x.NotificationId == selectedId && x.Revision == selectedRevision && usernames.Contains(x.Username)).ToListAsync();
-        var userIds = users.Select(x => x.Id).ToList();
-        var memberships = await db.TeamMemberships.AsNoTracking().Where(x => userIds.Contains(x.UserId) && scopeIds.Contains(x.TeamId)).ToListAsync();
-        var managers = await db.TeamManagers.AsNoTracking().Where(x => userIds.Contains(x.UserId) && scopeIds.Contains(x.TeamId)).ToListAsync();
         foreach (var user in users)
         {
             var read = statuses.Where(x => string.Equals(x.Username,user.Username,StringComparison.OrdinalIgnoreCase)).ToList();
             var acknowledged = read.Any(x => x.IsAcknowledged);
-            var teams = result.Teams.Where(t => t.LeadUserId == user.Id || memberships.Any(m => m.UserId == user.Id && m.TeamId == t.Id) || managers.Any(m => m.UserId == user.Id && m.TeamId == t.Id));
+            var teams = result.Teams.Where(t => t.Id == user.Id || t.Id == user.TeamLeadId);
             result.Recipients.Add(new(user.Username,user.FullName,AccessService.Role(user),user.Department?.Name ?? "No department",
-                string.Join(", ",teams.Select(t => t.Name).DefaultIfEmpty("No team")),read.Any(x => x.IsRead),acknowledged,
+                string.Join(", ",teams.Select(t => t.Name).DefaultIfEmpty("Unassigned")),read.Any(x => x.IsRead),acknowledged,
                 read.Where(x => x.IsAcknowledged).Select(x => x.AcknowledgedAtUtc).Max()));
         }
         return result;

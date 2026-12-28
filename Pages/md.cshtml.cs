@@ -216,7 +216,7 @@ namespace QMSApplication.Pages
             }
 
             if (!await CanDeleteRecordsAsync(new[] { record }))
-            { TempData["ErrorMessage"] = "You can delete deliverables only in teams assigned to you. No records were deleted."; return RedirectToPage(); }
+            { TempData["ErrorMessage"] = "You can delete deliverables only in your department. No records were deleted."; return RedirectToPage(); }
             await AddDeleteAuditsAsync(new[] { record });
             _db.MDRecords.Remove(record);
             await _db.SaveChangesAsync();
@@ -270,7 +270,7 @@ namespace QMSApplication.Pages
             }
 
             if (recordsToDelete.Count != selectedIds.Count || !await CanDeleteRecordsAsync(recordsToDelete))
-            { TempData["ErrorMessage"] = "Some selected records are missing or outside your permitted teams. No records were deleted."; return RedirectToPage(); }
+            { TempData["ErrorMessage"] = "Some selected records are missing or outside your department. No records were deleted."; return RedirectToPage(); }
             await AddDeleteAuditsAsync(recordsToDelete);
             _db.MDRecords.RemoveRange(recordsToDelete);
 
@@ -302,8 +302,7 @@ namespace QMSApplication.Pages
             if (actor == null) return false;
             if (role == "Admin") return true;
             if (role != "Manager") return false;
-            var teams = await new QMSApplication.Security.AccessService(_db).ManagedTeams(actor).Select(x => x.Id).ToListAsync();
-            return records.All(x => x.TeamId.HasValue && teams.Contains(x.TeamId.Value));
+            return actor.DepartmentId.HasValue && records.All(x => x.OwningDepartmentId == actor.DepartmentId);
         }
 
         private async Task AddDeleteAuditsAsync(IEnumerable<MDEntity> records)
@@ -357,9 +356,6 @@ namespace QMSApplication.Pages
             var role = QMSApplication.Data.TeamSetupService.Role(actor?.Role);
             CanBulkUpload = actor != null && (role == "Admin" || role == "Manager");
             CanCreateDeliverable = current != null && QMSApplication.Security.AccessService.CanCreate(current);
-            var managed = actor != null && (role == "Manager" || role == "Team Lead")
-                ? access.ManagedTeams(actor).Select(x => x.Id).ToList()
-                : new List<long>();
             var visibleIds = entities.Select(x => x.Id).ToList();
             var taskCounts = _db.DeliverableTasks.AsNoTracking().Where(t => visibleIds.Contains(t.DeliverableId))
                 .GroupBy(t => t.DeliverableId)
@@ -370,8 +366,8 @@ namespace QMSApplication.Pages
             {
                 RecordID = x.RecordID,
                 DeliverableId = x.Id,
-                CanEdit = current != null && QMSApplication.Security.AccessService.CanCreate(current) && (role == "Admin" || (x.TeamId.HasValue && managed.Contains(x.TeamId.Value))),
-                CanDelete = actor != null && (role == "Admin" || (role == "Manager" && x.TeamId.HasValue && managed.Contains(x.TeamId.Value))),
+                CanEdit = current != null && QMSApplication.Security.AccessService.CanCreate(current) && (role is "Admin" or "Manager" or "Team Lead"),
+                CanDelete = actor != null && (role is "Admin" or "Manager"),
                 TaskCount = taskCounts.GetValueOrDefault(x.Id),
                 DepartmentName = x.DepartmentName,
                 SNo = x.SNo,

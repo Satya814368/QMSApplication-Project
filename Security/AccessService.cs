@@ -46,20 +46,26 @@ public sealed class AccessService
         return user;
     }
 
-    public IQueryable<Team> ManagedTeams(PortalUser actor)
+    public IQueryable<Department> WorkDepartments(PortalUser actor)
     {
-        var role = Role(actor);
-        return _db.Teams.Where(t => actor.IsActive && actor.IsApproved && (role == "Admin" || (role == "Manager" && (_db.TeamManagers.Any(m => m.TeamId == t.Id && m.UserId == actor.Id) || (actor.ManagerDepartmentScope && actor.DepartmentId != null && t.DepartmentId == actor.DepartmentId))) || (role == "Team Lead" && t.LeadUserId == actor.Id)));
+        var admin = Role(actor) == "Admin";
+        var allowed = CanCreate(actor);
+        return _db.Departments.AsNoTracking().Where(d => allowed && (admin || d.Id == actor.DepartmentId));
     }
 
-    // Department scope grants work visibility. Changes to people require a current team assignment.
-    public IQueryable<Team> PeopleManagementTeams(PortalUser actor)
+    public IQueryable<PortalUser> Roster(PortalUser actor, long departmentId)
     {
-        var role = Role(actor);
-        return _db.Teams.Where(t => actor.IsActive && actor.IsApproved &&
-            (role == "Admin" ||
-             (role == "Manager" && _db.TeamManagers.Any(m => m.TeamId == t.Id && m.UserId == actor.Id)) ||
-             (role == "Team Lead" && t.LeadUserId == actor.Id)));
+        var lead = Role(actor) == "Team Lead";
+        var permitted = WorkDepartments(actor).Where(d => d.Id == departmentId);
+        var eligible = _db.PortalUsers.AsNoTracking().Where(u => u.IsActive && u.IsApproved &&
+            u.DepartmentId == departmentId && permitted.Any());
+        var leads = eligible.Where(u => new[] { "team lead", "tl", "teamlead", "team lead (tl)" }
+            .Contains(u.Role.Trim().ToLower())).Select(u => u.Id);
+        return eligible.Where(u =>
+            (new[] { "user", "member" }.Contains(u.Role.Trim().ToLower()) && u.TeamLeadId.HasValue &&
+             leads.Contains(u.TeamLeadId.Value) && (!lead || u.TeamLeadId == actor.Id)) ||
+            (lead && u.Id == actor.Id) ||
+            (!lead && (leads.Contains(u.Id) || u.Role.Trim().ToLower() == "manager" || u.Id == actor.Id)));
     }
 
     public IQueryable<MDEntity> Records(PortalUser actor)
@@ -70,42 +76,20 @@ public sealed class AccessService
             return records.Where(x => false);
         if (role is "Admin" or "Guest")
             return records;
-        if (role == "Manager")
+        if (role is "Manager" or "Team Lead")
         {
-            var ids = ManagedTeams(actor).Select(t => t.Id);
-            return records.Where(x => x.TeamId != null && ids.Contains(x.TeamId.Value));
-        }
-
-        if (role == "Team Lead")
-        {
-            // A Team Lead must own the team AND the recorded assignee must belong
-            // to that team's current roster. Historical imports can have a shared
-            // TeamId while retaining names of employees in different teams.
-            var ids = _db.Teams.Where(t => t.LeadUserId == actor.Id).Select(t => t.Id);
-            var roster = _db.PortalUsers.Where(u => u.IsActive && u.IsApproved &&
-                (u.Id == actor.Id ||
-                 _db.TeamMemberships.Any(m => m.UserId == u.Id && ids.Contains(m.TeamId)) ||
-                 _db.TeamManagers.Any(m => m.UserId == u.Id && ids.Contains(m.TeamId))));
-
-            var scoped = records.Where(r => r.TeamId.HasValue && ids.Contains(r.TeamId.Value))
-                .Select(r => new
-                {
-                    Record = r,
-                    Assignee = (r.AssignedTo != null && r.AssignedTo.Trim() != ""
-                        ? r.AssignedTo : (r.SourceAssignedTo ?? "")).Trim().ToLower()
-                });
-
-            return scoped.Where(x =>
-                // An unassigned, non-historical record is still visible to its owning lead.
-                ((x.Assignee == "" || x.Assignee == "na" || x.Assignee == "n/a") &&
-                 (x.Record.ImportSourceJson == null || x.Record.ImportSourceJson == "")) ||
-                // Prefer an exact username; legacy full names must resolve uniquely.
-                (x.Assignee != "" && x.Assignee != "na" && x.Assignee != "n/a" &&
-                 roster.Any(u => u.Username.ToLower() == x.Assignee ||
-                     (u.FullName != "" && u.FullName.Trim().ToLower() == x.Assignee &&
-                      !_db.PortalUsers.Any(other => other.Username.ToLower() == x.Assignee) &&
-                      _db.PortalUsers.Count(other => other.FullName.Trim().ToLower() == x.Assignee) == 1))))
-                .Select(x => x.Record);
+            if (actor.DepartmentId is not long department) return records.Where(x => false);
+            records = records.Where(x => x.OwningDepartmentId == department);
+            if (role == "Manager") return records;
+            var roster = Roster(actor, department);
+            var ids = roster.Select(u => u.Id);
+            // A shared deliverable is managed by the manager if it spans multiple leads.
+            return records.Where(r => roster.Any(u => u.Username == r.AssignedTo ||
+                (u.FullName != "" && u.FullName == r.AssignedTo &&
+                !_db.PortalUsers.Any(o => o.Username == r.AssignedTo) &&
+                _db.PortalUsers.Count(o => o.FullName == r.AssignedTo) == 1)) &&
+                !_db.DeliverableTasks.Any(t => t.DeliverableId == r.Id &&
+                    (!ids.Contains(t.AssignedUserId) || t.Targets.Any(y => !ids.Contains(y.AssignedUserId)))));
         }
 
         return records.Where(x => x.AssignedTo == actor.Username || (actor.FullName != "" && x.AssignedTo == actor.FullName && _db.PortalUsers.Count(u => u.FullName == actor.FullName) == 1 && !_db.PortalUsers.Any(u => u.Username == actor.FullName)) || _db.DeliverableTasks.Any(t => t.DeliverableId == x.Id && (t.AssignedUserId == actor.Id || t.Targets.Any(y => y.AssignedUserId == actor.Id))));
@@ -121,23 +105,13 @@ public sealed class AccessService
     public async Task<bool> Manage(PortalUser actor, MDEntity record)
     {
         if (!CanCreate(actor)) return false;
-        if (Role(actor) == "Team Lead")
-            return await Records(actor).AnyAsync(r => r.Id == record.Id);
-        return Role(actor) == "Admin" || (record.TeamId.HasValue && await ManagedTeams(actor).AnyAsync(t => t.Id == record.TeamId));
+        return Role(actor) == "Admin" || await Records(actor).AnyAsync(r => r.Id == record.Id);
     }
     public async Task<bool> Delete(PortalUser actor, MDEntity record) => (Role(actor)is "Admin" or "Manager") && await Manage(actor, record);
-    public IQueryable<PortalUser> Assignees(long teamId)
+    public async Task<bool> ValidAssignments(PortalUser actor, long departmentId, string assignedTo, IEnumerable<DeliverableTask> tasks)
     {
-        var members = _db.TeamMemberships.Where(x => x.TeamId == teamId).Select(x => x.UserId);
-        var managers = _db.TeamManagers.Where(x => x.TeamId == teamId).Select(x => x.UserId);
-        var lead = _db.Teams.Where(x => x.Id == teamId).Select(x => x.LeadUserId);
-        return _db.PortalUsers.AsNoTracking().Where(x => x.IsActive && x.IsApproved && new[] { "user", "member", "manager", "team lead", "teamlead", "tl", "team lead (tl)", "admin" }.Contains(x.Role.Trim().ToLower()) && (members.Contains(x.Id) || managers.Contains(x.Id) || lead.Contains(x.Id)));
-    }
-
-    public async Task<bool> ValidAssignments(long teamId, string assignedTo, IEnumerable<DeliverableTask> tasks)
-    {
-        var users = await Assignees(teamId).Select(x => new { x.Id, x.Username, x.FullName }).ToListAsync();
+        var users = await Roster(actor, departmentId).Select(x => new { x.Id, x.Username, x.FullName }).ToListAsync();
         var ids = users.Select(x => x.Id).ToHashSet();
-        return users.Any(x => x.Username == assignedTo || (x.FullName != "" && x.FullName == assignedTo)) && tasks.All(t => ids.Contains(t.AssignedUserId) && t.Targets.All(x => ids.Contains(x.AssignedUserId)));
+        return (users.Any(x => x.Username == assignedTo) || (assignedTo != "" && users.Any(x => x.FullName == assignedTo) && !await _db.PortalUsers.AnyAsync(x => x.Username == assignedTo) && await _db.PortalUsers.CountAsync(x => x.FullName == assignedTo) == 1)) && tasks.All(t => ids.Contains(t.AssignedUserId) && t.Targets.All(x => ids.Contains(x.AssignedUserId)));
     }
 }

@@ -19,7 +19,7 @@ public class RoleAccessTests
 {
     [Theory]
     [InlineData("admin", 4)]
-    [InlineData("manager", 1)]
+    [InlineData("manager", 2)]
     [InlineData("lead", 1)]
     [InlineData("member", 2)]
     [InlineData("guest", 4)]
@@ -31,12 +31,12 @@ public class RoleAccessTests
     }
 
     [Fact]
-    public async Task DepartmentScopeMustBeExplicitAndNeverCrossDepartments()
+    public async Task DepartmentScopeNeverCrossesDepartments()
     {
         await using var f = await Fixture.Create();
         var manager = f.User("manager");
         var access = new AccessService(f.Db);
-        Assert.Single(await access.Records(manager).ToListAsync());
+        Assert.Equal(2, await access.Records(manager).CountAsync());
         manager.ManagerDepartmentScope = true;
         await f.Db.SaveChangesAsync();
         Assert.Equal(2, await access.Records(manager).CountAsync());
@@ -252,15 +252,12 @@ public class RoleAccessTests
     public async Task TeamDirectoryDoesNotAllowTeamLeadToTransferAcrossDepartments()
     {
         await using var f = await Fixture.Create();
-        var page = f.Page(new MyTeamModel(f.Db, new TeamSetupService(f.Db)), f.User("lead"));
+        var page = f.Page(new MyTeamModel(f.Db), f.User("lead"));
         await page.OnGetAsync();
-        Assert.Contains(page.Users, x => x.Username == "outsider");
-        Assert.Contains(page.Users, x => x.Username == "other");
-        var team = Assert.Single(page.Teams);
+        Assert.False(page.CanAssign);
+        Assert.Equal("member", Assert.Single(page.Users).Username);
         var other = f.User("other");
-        var original = await f.Db.TeamMemberships.SingleAsync(x => x.UserId == other.Id);
-        Assert.NotNull(await new TeamSetupService(f.Db).MoveMember("lead", other.Id, team.Id, original.TeamId, "Load balance"));
-        Assert.NotNull(await new TeamSetupService(f.Db).MoveMember("lead", other.Id, team.Id, null, "stale"));
+        Assert.Equal(403, Assert.IsType<StatusCodeResult>(await page.OnPostAssignAsync(other.Id, f.User("lead").Id, other.Version)).StatusCode);
     }
 
     [Fact]
@@ -288,12 +285,12 @@ public class RoleAccessTests
         {
             AssignedUserId = f.User("other").Id
         };
-        Assert.False(await access.ValidAssignments(team.Id, "member", new[] { task }));
+        Assert.False(await access.ValidAssignments(f.User("manager"), team.DepartmentId!.Value, "member", new[] { task }));
         task.AssignedUserId = f.User("member").Id;
-        Assert.True(await access.ValidAssignments(team.Id, "member", new[] { task }));
+        Assert.True(await access.ValidAssignments(f.User("manager"), team.DepartmentId!.Value, "member", new[] { task }));
         f.User("member").IsApproved = false;
         await f.Db.SaveChangesAsync();
-        Assert.False(await access.ValidAssignments(team.Id, "member", new[] { task }));
+        Assert.False(await access.ValidAssignments(f.User("manager"), team.DepartmentId!.Value, "member", new[] { task }));
     }
 
     [Fact]
@@ -398,6 +395,10 @@ public class RoleAccessTests
             db.AddRange(dept, dept2);
             await db.SaveChangesAsync();
             f.User("manager").DepartmentId = dept.Id;
+            f.User("lead").DepartmentId = dept.Id;
+            f.User("member").DepartmentId = dept.Id;
+            f.User("member").TeamLeadId = f.User("lead").Id;
+            f.User("other").DepartmentId = dept2.Id;
             var a = new Team
             {
                 Name = "A",
@@ -427,7 +428,7 @@ public class RoleAccessTests
             db.Add(new TeamMembership { TeamId = c.Id, UserId = f.User("other").Id });
             var recA = new MDEntity
             {
-                RecordID = "MD-A",
+                RecordID = "MD-A", OwningDepartmentId = dept.Id,
                 TeamId = a.Id,
                 MilestoneName = "Release",
                 DeliverableName = "Release A",
@@ -437,7 +438,7 @@ public class RoleAccessTests
             };
             var recB = new MDEntity
             {
-                RecordID = "MD-B",
+                RecordID = "MD-B", OwningDepartmentId = dept.Id,
                 TeamId = b.Id,
                 MilestoneName = "Release",
                 DeliverableName = "Release B",
@@ -445,7 +446,7 @@ public class RoleAccessTests
                 DeliverableType = "UGs",
                 Status = "Completed"
             };
-            db.AddRange(recA, recB, new MDEntity { RecordID = "MD-C", TeamId = c.Id, DeliverableName = "Release C", Status = "Not Started" }, new MDEntity { RecordID = "MD-D", DeliverableName = "Release D", Status = "Not Started" });
+            db.AddRange(recA, recB, new MDEntity { RecordID = "MD-C", OwningDepartmentId = dept2.Id, TeamId = c.Id, DeliverableName = "Release C", Status = "Not Started" }, new MDEntity { RecordID = "MD-D", DeliverableName = "Release D", Status = "Not Started" });
             await db.SaveChangesAsync();
             foreach (var rec in new[]
             {

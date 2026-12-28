@@ -140,7 +140,7 @@ public sealed class RegistrationOtpService
             var user = new PortalUser { Username = c.Username, FullName = c.FullName, Email = c.Email, MobileNumber = c.MobileNumber,
                 PasswordHash = c.PasswordHash, Role = "User", IsApproved = false, IsActive = false };
             _db.PortalUsers.Add(user);
-            _db.TeamAuditEvents.Add(new TeamAuditEvent { TimestampUtc = Now, Username = user.Username, Action = "Registration pending approval", DetailsJson = IsDemo ? "{\"EmailVerified\":false,\"VerificationMode\":\"Demo\"}" : "{\"EmailVerified\":true}" });
+            _db.ApplicationAuditEvents.Add(new ApplicationAuditEvent { TimestampUtc = Now, Username = user.Username, Action = "Registration pending approval", DetailsJson = IsDemo ? "{\"EmailVerified\":false,\"VerificationMode\":\"Demo\"}" : "{\"EmailVerified\":true}" });
             c.IsConsumed = true; c.IsSent = false; c.Version = Guid.NewGuid();
             c.Username = ""; c.FullName = ""; c.Email = ""; c.MobileNumber = ""; c.PasswordHash = ""; c.OwnerHash = ""; c.CodeHash = "";
             await _db.SaveChangesAsync(); await tx.CommitAsync(); return null;

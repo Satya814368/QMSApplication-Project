@@ -21,7 +21,7 @@ public sealed class AccountService
     };
     public AccountService(QMSPortalDbContext db) => _db = db;
     public static string Digest(string token) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(token)));
-    private void Audit(string actor, string action, object value) => _db.TeamAuditEvents.Add(new TeamAuditEvent { TimestampUtc = DateTime.UtcNow, Username = actor, Action = action, DetailsJson = JsonSerializer.Serialize(value) });
+    private void Audit(string actor, string action, object value) => _db.ApplicationAuditEvents.Add(new ApplicationAuditEvent { TimestampUtc = DateTime.UtcNow, Username = actor, Action = action, DetailsJson = JsonSerializer.Serialize(value) });
     private async Task<PortalUser?> Admin(string name) => await _db.PortalUsers.AsNoTracking().SingleOrDefaultAsync(x => x.Username == name && x.IsActive && x.IsApproved && x.Role.Trim().ToLower() == "admin");
     public async Task<string?> Change(string actorName, long id, Guid version, string role, bool approved, bool active, long? departmentId, bool departmentScope, string reason)
     {
@@ -29,10 +29,9 @@ public sealed class AccountService
             return "Choose a valid role and provide a reason (up to 500 characters).";
         if (active && !approved)
             return "Approve an account before activating it.";
-        // A checkbox left on while changing roles must never retain manager access.
-        departmentScope = role == "Manager" && departmentScope;
-        if (departmentScope && !departmentId.HasValue)
-            return "Department scope requires a Manager and a department.";
+        if (approved && role is ("User" or "Manager" or "Team Lead") && departmentId == null)
+            return "Select a department before approving this account.";
+        departmentScope = role == "Manager" && departmentId.HasValue;
         await using var tx = await _db.Database.BeginTransactionAsync(IsolationLevel.Serializable);
         try
         {
@@ -57,64 +56,19 @@ public sealed class AccountService
                 user.DepartmentId,
                 user.ManagerDepartmentScope
             };
-            if (AccessService.Role(user) != role)
+            if (AccessService.Role(user) != role || user.DepartmentId != departmentId ||
+                !active || !approved || !user.IsActive || !user.IsApproved)
             {
-                var leads = await _db.Teams.Where(x => x.LeadUserId == id).ToListAsync();
-                foreach (var team in leads)
+                var reports = await _db.PortalUsers.Where(x => x.TeamLeadId == id).ToListAsync();
+                if (reports.Count > 0 || user.TeamLeadId != null)
+                    Audit(actorName, "Department assignments cleared", new { id, user.TeamLeadId,
+                        ReturnedToBench = reports.Select(x => x.Id).ToArray() });
+                foreach (var report in reports)
                 {
-                    team.LeadUserId = null;
-                    team.Version = Guid.NewGuid();
+                    report.TeamLeadId = null;
+                    report.Version = Guid.NewGuid();
                 }
-
-                _db.TeamManagers.RemoveRange(await _db.TeamManagers.Where(x => x.UserId == id).ToListAsync());
-                _db.TeamMemberships.RemoveRange(await _db.TeamMemberships.Where(x => x.UserId == id).ToListAsync());
-            }
-
-            if (AccessService.Role(user) == role && user.DepartmentId != departmentId && role is ("User" or "Team Lead"))
-            {
-                var membership = await _db.TeamMemberships.SingleOrDefaultAsync(m => m.UserId == id);
-                var oldTeam = role == "Team Lead"
-                    ? await _db.Teams.SingleOrDefaultAsync(t => t.LeadUserId == id)
-                    : (membership == null ? null : await _db.Teams.SingleAsync(t => t.Id == membership.TeamId));
-                var destinations = departmentId.HasValue
-                    ? await _db.Teams.Where(t => t.DepartmentId == departmentId).Take(2).ToListAsync()
-                    : new List<Team>();
-                if (destinations.Count > 1) return "Use My Team to select the specific destination team.";
-                var destination = destinations.SingleOrDefault();
-                if (departmentId.HasValue && destination == null && oldTeam != null)
-                    return "The destination department has no team. Set up its team before transferring this account.";
-                if (role == "Team Lead" && active && approved && destination?.LeadUserId is long existingLead && existingLead != id)
-                    return "Clear the destination team's current lead before transferring another lead.";
-
-                if (oldTeam != null && oldTeam.Id != destination?.Id)
-                {
-                    oldTeam.Version = Guid.NewGuid();
-                    if (role == "Team Lead")
-                    {
-                        oldTeam.LeadUserId = null;
-                        // Release the unique lead assignment inside the transaction before assigning the destination.
-                        await _db.SaveChangesAsync();
-                    }
-                }
-                if (role == "Team Lead" && destination != null && active && approved)
-                    destination.LeadUserId = id;
-                if (role == "User")
-                {
-                    if (destination == null || !active || !approved)
-                    {
-                        if (membership != null) _db.TeamMemberships.Remove(membership);
-                    }
-                    else if (membership == null)
-                        _db.TeamMemberships.Add(new TeamMembership { TeamId = destination.Id, UserId = id });
-                    else
-                    {
-                        membership.TeamId = destination.Id;
-                        membership.Version = Guid.NewGuid();
-                    }
-                }
-                if (destination != null) destination.Version = Guid.NewGuid();
-                Audit(actorName, "Department transfer", new { UserId = id, FromDepartmentId = user.DepartmentId,
-                    ToDepartmentId = departmentId, FromTeamId = oldTeam?.Id, ToTeamId = destination?.Id, Reason = reason.Trim() });
+                user.TeamLeadId = null;
             }
 
             user.Role = role;
@@ -161,18 +115,16 @@ public sealed class AccountService
                 return "The last active, approved Admin cannot be deleted.";
 
             // Keep the identity behind assigned work, approvals and audit history.
-            var hasLinks = await _db.TeamManagers.AnyAsync(x => x.UserId == id) ||
-                await _db.TeamMemberships.AnyAsync(x => x.UserId == id) ||
-                await _db.Teams.AnyAsync(x => x.LeadUserId == id || x.CreatedBy == user.Username) ||
+            var hasLinks = user.TeamLeadId.HasValue || await _db.PortalUsers.AnyAsync(x => x.TeamLeadId == id) ||
                 await _db.DeliverableTasks.AnyAsync(x => x.AssignedUserId == id || x.CreatedBy == user.Username) ||
                 await _db.DeliverableTargets.AnyAsync(x => x.AssignedUserId == id || x.UpdatedBy == user.Username) ||
                 await _db.MDRecords.AnyAsync(x => x.AssignedTo == user.Username ||
                     (user.FullName != "" && x.AssignedTo == user.FullName) || x.CreatedBy == user.Username || x.UpdatedBy == user.Username) ||
                 await _db.MDAuditLogs.AnyAsync(x => x.Username == user.Username) ||
-                await _db.TeamAuditEvents.AnyAsync(x => x.Username == user.Username && x.Action != "Registration pending approval") ||
+                await _db.ApplicationAuditEvents.AnyAsync(x => x.Username == user.Username && x.Action != "Registration pending approval") ||
                 await _db.ImportBatches.AnyAsync(x => x.ImportedBy == user.Username) ||
                 await _db.NotificationUserStatuses.AnyAsync(x => x.Username == user.Username);
-            if (hasLinks) return "This user has team links, assigned work or recorded history. For an employee who left, uncheck Active, enter a reason and Save account. Reassign remaining work separately; history will be preserved.";
+            if (hasLinks) return "This user has Team Lead assignments, assigned work or recorded history. For an employee who left, uncheck Active, enter a reason and Save account. Reassign remaining work separately; history will be preserved.";
 
             _db.PasswordRecoveryChallenges.RemoveRange(await _db.PasswordRecoveryChallenges.Where(x => x.UserId == id).ToListAsync());
             _db.PasswordResetRequests.RemoveRange(await _db.PasswordResetRequests.Where(x => x.UserId == id).ToListAsync());
@@ -200,27 +152,24 @@ public sealed class AccountService
             var department = await _db.Departments.SingleOrDefaultAsync(x => x.Id == id);
             if (department == null) return "Department was already removed. Refresh the page.";
             if (!string.Equals(confirmation?.Trim(), department.Name, StringComparison.Ordinal)) return "Type the exact department name to confirm deletion.";
+            if (await _db.MDRecords.AnyAsync(r => r.OwningDepartmentId == id))
+                return "This department owns deliverables. Keep it to preserve work access.";
             var users = await _db.PortalUsers.Where(x => x.DepartmentId == id).ToListAsync();
-            var teams = await _db.Teams.Where(x => x.DepartmentId == id).ToListAsync();
-            if (!clearAssignments && (users.Count > 0 || teams.Count > 0))
-                return $"This department still has {users.Count} user assignment(s) and {teams.Count} team assignment(s). Confirm clearing those assignments before deleting it.";
+            if (!clearAssignments && users.Count > 0)
+                return $"This department still has {users.Count} user assignment(s). Confirm clearing those assignments before deleting it.";
             var clearedUsers = users.Select(u => new { u.Id, u.ManagerDepartmentScope }).ToArray();
             foreach (var user in users)
             {
+                user.TeamLeadId = null;
                 user.DepartmentId = null;
                 user.ManagerDepartmentScope = false;
                 user.Version = Guid.NewGuid();
                 user.SecurityStamp = Guid.NewGuid();
             }
-            foreach (var team in teams)
-            {
-                team.DepartmentId = null;
-                team.Version = Guid.NewGuid();
-            }
-            if (users.Count > 0 || teams.Count > 0) await _db.SaveChangesAsync();
+            if (users.Count > 0) await _db.SaveChangesAsync();
 
             Audit(actorName, "Department deleted", new { DepartmentId = id, department.Name, ClearedUsers = clearedUsers,
-                ClearedTeamIds = teams.Select(t => t.Id), Reason = reason.Trim() });
+                Reason = reason.Trim() });
             _db.Departments.Remove(department);
             await _db.SaveChangesAsync();
             await tx.CommitAsync();

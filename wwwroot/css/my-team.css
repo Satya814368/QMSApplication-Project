@@ -165,3 +165,40 @@
     .mt-workspace .mt-card-heading, .mt-workspace .mt-leadership { padding-inline: 14px; }
     .mt-workspace .mt-team > .mt-disclosure { margin-inline: 14px; }
 }
+
+/* Department roster and independent Bench section. */
+.mt-workspace #bench-members { scroll-margin-top: 6.5rem; }
+.mt-workspace .mt-metrics:has(> div:nth-child(4)) { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.mt-workspace .mt-metrics > div:nth-child(4) { border-inline-start-color: #b7791f; }
+.mt-workspace .mt-bench { border-inline-start: 4px solid #b7791f; }
+.mt-workspace .mt-bench-chip { background: #fff4df; border-color: #ecd6ac; color: #82520c; }
+[data-pmt-color="dark"] .mt-workspace .mt-bench-chip { background: #44351b; border-color: #80612f; color: #f1d19b; }
+.mt-workspace .mt-single-filter { grid-template-columns: minmax(0,1fr) auto; }
+.mt-workspace .mt-membership { min-width: 0; }
+.mt-workspace .mt-membership small { display: block; color: var(--mt-muted); font-weight: 450; overflow-wrap: anywhere; }
+.mt-workspace .mt-member-identity { overflow-wrap: anywhere; }
+@container (max-width: 820px) {
+    .mt-workspace .mt-metrics:has(> div:nth-child(4)) { grid-template-columns: repeat(2,minmax(0,1fr)); }
+}
+@container (max-width: 540px) {
+    .mt-workspace .mt-metrics:has(> div:nth-child(4)) { grid-template-columns: minmax(0,1fr); }
+    .mt-workspace .mt-single-filter { grid-template-columns: minmax(0,1fr); }
+}
+
+.mt-department-leadership > details { border: 1px solid var(--mt-border); border-radius: 10px; margin-top: 10px; overflow: hidden; }
+.mt-leadership-editor { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; padding: 12px; }
+.mt-leadership-role { background: var(--mt-soft); border: 1px solid var(--mt-border); border-radius: 10px; padding: 12px; min-width: 0; }
+.mt-leadership-role .mt-action { margin-top: 10px; }
+.mt-leadership-role h3 { font-weight: 700; }
+.mt-leadership-role > p { margin-bottom: 8px; }
+@media (max-width: 900px) { .mt-leadership-editor { grid-template-columns: 1fr; } }
+
+/* Admin department editor. */
+.mt-workspace .mt-edit-button { margin-inline-start:auto; align-self:flex-start; display:grid; place-items:center; width:32px; height:32px; border:1px solid var(--mt-border); border-radius:7px; background:var(--mt-soft); color:var(--mt-blue); cursor:pointer; flex-shrink:0; }
+.mt-workspace .mt-edit-button:hover, .mt-workspace .mt-edit-button:focus-visible { outline:2px solid var(--mt-blue); outline-offset:2px; }
+.mt-workspace .mt-edit-dialog { width:min(860px,calc(100% - 32px)); max-height:85vh; overflow:auto; padding:0; border:1px solid var(--mt-border); border-radius:14px; background:var(--mt-soft); color:inherit; box-shadow:0 16px 60px #0004; }
+.mt-workspace .mt-edit-dialog::backdrop { background:#0f172a88; }
+.mt-workspace .mt-edit-header { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:16px; border-bottom:1px solid var(--mt-border); }
+.mt-workspace .mt-edit-header h2 { margin:0; }
+.mt-workspace .mt-edit-note { padding:12px 16px 0; margin:0; }
+.mt-workspace .mt-edit-dialog .mt-leadership-editor { padding:16px; }

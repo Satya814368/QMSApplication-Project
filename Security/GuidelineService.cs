@@ -67,7 +67,7 @@ public sealed class GuidelineService(QMSPortalDbContext db)
         }
         g.Title = title; g.Content = content; g.DisplayOrder = order; g.TargetRoles = targetRoles;
         g.ContentIsPlainText = true; g.Version = Guid.NewGuid(); g.UpdatedAtUtc = DateTime.UtcNow; g.UpdatedBy = actor.Username;
-        db.TeamAuditEvents.Add(new TeamAuditEvent { TimestampUtc = g.UpdatedAtUtc, Username = actor.Username,
+        db.ApplicationAuditEvents.Add(new ApplicationAuditEvent { TimestampUtc = g.UpdatedAtUtc, Username = actor.Username,
             Action = id.HasValue ? "Guideline edited" : "Guideline added", DetailsJson = JsonSerializer.Serialize(new { g.GuidelineCode, Before = before, After = g }) });
         try { await db.SaveChangesAsync(); return null; }
         catch (DbUpdateConcurrencyException) { db.ChangeTracker.Clear(); return "Another person changed this guideline. Reload before editing."; }
@@ -79,7 +79,7 @@ public sealed class GuidelineService(QMSPortalDbContext db)
         var g = await db.Guidelines.SingleOrDefaultAsync(x => x.Id == id && x.IsActive);
         if (g == null || g.Version != version) return "This guideline changed or was deleted. Reload before deleting.";
         g.IsActive = false; g.Version = Guid.NewGuid(); g.UpdatedAtUtc = DateTime.UtcNow; g.UpdatedBy = actor.Username;
-        db.TeamAuditEvents.Add(new TeamAuditEvent { TimestampUtc = g.UpdatedAtUtc, Username = actor.Username, Action = "Guideline deleted",
+        db.ApplicationAuditEvents.Add(new ApplicationAuditEvent { TimestampUtc = g.UpdatedAtUtc, Username = actor.Username, Action = "Guideline deleted",
             DetailsJson = JsonSerializer.Serialize(new { g.Id, g.GuidelineCode, g.Title, g.TargetRoles }) });
         try { await db.SaveChangesAsync(); return null; }
         catch (DbUpdateConcurrencyException) { db.ChangeTracker.Clear(); return "Another person changed this guideline. Reload before deleting."; }

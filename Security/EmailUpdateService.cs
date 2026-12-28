@@ -68,7 +68,7 @@ public sealed class EmailUpdateService(QMSPortalDbContext db, IRegistrationEmail
             { c.IsConsumed = true; c.CodeHash = ""; c.Version = Guid.NewGuid(); }
             foreach (var grant in await db.PasswordResetRequests.Where(x => x.UserId == user.Id && !x.IsClosed).ToListAsync())
             { grant.IsClosed = true; grant.Version = Guid.NewGuid(); }
-            db.TeamAuditEvents.Add(new TeamAuditEvent { TimestampUtc = Now, Username = user.Username, Action = "Email updated after OTP verification", DetailsJson = JsonSerializer.Serialize(new { UserId = user.Id, PreviousEmail = oldEmail, NewEmail = user.Email }) });
+            db.ApplicationAuditEvents.Add(new ApplicationAuditEvent { TimestampUtc = Now, Username = user.Username, Action = "Email updated after OTP verification", DetailsJson = JsonSerializer.Serialize(new { UserId = user.Id, PreviousEmail = oldEmail, NewEmail = user.Email }) });
             await db.SaveChangesAsync(); await tx.CommitAsync(); return (user.SecurityStamp, null);
         }
         catch (DbUpdateException) { db.ChangeTracker.Clear(); return (null, "The account changed or the email is already in use. Start again."); }

@@ -56,7 +56,7 @@ public sealed record ProfileIdentityEdit(string FullName, string Username, strin
             return "That username is linked to previous records. Choose a different username.";
         if (usernameKey != oldUsernameKey &&
             (await db.NotificationUserStatuses.AnyAsync(n => n.Username.ToLower() == usernameKey) ||
-             await db.TeamAuditEvents.AnyAsync(a => a.Username.ToLower() == usernameKey) ||
+             await db.ApplicationAuditEvents.AnyAsync(a => a.Username.ToLower() == usernameKey) ||
              await db.MDAuditLogs.AnyAsync(a => a.Username.ToLower() == usernameKey)))
             return "That username is linked to previous records. Choose a different username.";
         if (nameKey != oldNameKey && nameKey != usernameKey && nameKey != oldUsernameKey &&
@@ -86,7 +86,7 @@ public sealed record ProfileIdentityEdit(string FullName, string Username, strin
         user.MobileNumber = mobile;
         if (username != oldUsername || fullName != oldName || mobile != oldMobile)
         {
-            db.TeamAuditEvents.Add(new TeamAuditEvent
+            db.ApplicationAuditEvents.Add(new ApplicationAuditEvent
             {
                 Username = username, Action = "Profile details changed", TimestampUtc = DateTime.UtcNow,
                 DetailsJson = JsonSerializer.Serialize(new { UserId = user.Id, Before = new { oldUsername, oldName },

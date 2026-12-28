@@ -26,7 +26,7 @@ public class MDEditModel : PageModel
         public string MilestoneName { get; set; } = "";
         [Required, StringLength(200)]
         public string DeliverableName { get; set; } = "";
-        [Required, StringLength(50)]
+        [Required, StringLength(120)]
         public string DepartmentName { get; set; } = "";
         [Required]
         public string DeliverableType { get; set; } = "";
@@ -55,8 +55,8 @@ public class MDEditModel : PageModel
         var record = await _db.MDRecords.FirstOrDefaultAsync(x => x.RecordID == Id);
         if (record == null || !await access.Manage(actor, record))
             return null;
-        if (record.TeamId.HasValue)
-            Assignees = await access.Assignees(record.TeamId.Value).OrderBy(x => x.FullName).ToListAsync();
+        if (record.OwningDepartmentId.HasValue)
+            Assignees = await access.Roster(actor, record.OwningDepartmentId.Value).OrderBy(x => x.FullName).ToListAsync();
         return record;
     }
 
@@ -89,7 +89,7 @@ public class MDEditModel : PageModel
         if (record == null)
             return RedirectToPage("/AccessDenied");
         if (!Assignees.Any(x => x.Username == Input.AssignedTo))
-            ModelState.AddModelError("", "Choose an approved assignee in the owning team. Map legacy records to a team first.");
+            ModelState.AddModelError("", "Choose an approved assignee in the department. Map legacy records to a department first.");
         if (!new[]
         {
             "Not Started",
@@ -114,7 +114,7 @@ public class MDEditModel : PageModel
         var before = JsonSerializer.Serialize(new { record.MilestoneName, record.DeliverableName, record.DepartmentName, record.DeliverableType, record.AssignedTo, record.Status, record.MilestoneTargetDate, record.DeliverableTargetDate, record.DeliverableActualCompletedDate, record.Remarks });
         record.MilestoneName = Input.MilestoneName.Trim();
         record.DeliverableName = Input.DeliverableName.Trim();
-        record.DepartmentName = Input.DepartmentName.Trim();
+        // The owning department remains unchanged.
         record.DeliverableType = Input.DeliverableType;
         record.AssignedTo = Input.AssignedTo;
         record.Status = Input.Status;

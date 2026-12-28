@@ -1,3 +1,4 @@
+using QMSApplication.Security;
 using System.ComponentModel.DataAnnotations;
 using System.Text.Json;
 using Microsoft.AspNetCore.Mvc;
@@ -43,7 +44,7 @@ public class MDTasksModel : PageModel
         if (deliverable == null) return RedirectToPage("/AccessDenied");
         Deliverable = deliverable;
         _canManage = await access.Manage(_actor, deliverable);
-        ActiveUsers = deliverable.TeamId.HasValue && CanManage ? await access.Assignees(deliverable.TeamId.Value).OrderBy(x => x.FullName).ToListAsync() : new();
+        ActiveUsers = deliverable.OwningDepartmentId.HasValue && CanManage ? await access.Roster(_actor, deliverable.OwningDepartmentId.Value).OrderBy(x => x.FullName).ToListAsync() : new();
         var allowedTargetIds = access.Targets(_actor).Select(x => x.Id);
         Tasks = await _db.DeliverableTasks.AsNoTracking().Where(x => x.DeliverableId == id)
             .Include(x => x.Targets.Where(t => allowedTargetIds.Contains(t.Id))).ThenInclude(x => x.Steps)
@@ -66,8 +67,8 @@ public class MDTasksModel : PageModel
         if (result.Error != null) { ModelState.AddModelError("", result.Error); return Page(); }
         if (Tasks.Count + result.Tasks.Count > 40 || Tasks.Sum(t => t.Targets.Count) + result.Tasks.Sum(t => t.Targets.Count) > 400)
         { ModelState.AddModelError("", "A deliverable supports up to 40 language tasks and 400 targets."); return Page(); }
-        if (!Deliverable.TeamId.HasValue || !await new QMSApplication.Security.AccessService(_db).ValidAssignments(Deliverable.TeamId.Value, Deliverable.AssignedTo ?? "", result.Tasks))
-        { ModelState.AddModelError("", "Choose approved members of the owning team for every task and target."); return Page(); }
+        if (!Deliverable.OwningDepartmentId.HasValue || !await new QMSApplication.Security.AccessService(_db).ValidAssignments(_actor!, Deliverable.OwningDepartmentId.Value, Deliverable.AssignedTo ?? "", result.Tasks))
+        { ModelState.AddModelError("", "Choose approved members of the department for every task and target."); return Page(); }
         if (result.Tasks.Any(t => Tasks.Any(x => x.Language.Equals(t.Language, StringComparison.OrdinalIgnoreCase))))
         { ModelState.AddModelError("", "That language already exists. Add only new language tasks."); return Page(); }
         await using var transaction = await _db.Database.BeginTransactionAsync();
@@ -78,6 +79,8 @@ public class MDTasksModel : PageModel
                 { t.Language, t.AssignedUserId, Targets = t.Targets.Select(x => x.TargetNumber) }));
             await _db.SaveChangesAsync(); await transaction.CommitAsync();
             TempData["SuccessMessage"] = "Language tasks added.";
+            var sender = HttpContext.RequestServices.GetService<TaskAssignmentEmailSender>();
+            if (sender != null) TempData["SuccessMessage"] = (string)TempData["SuccessMessage"]! + await sender.SendAsync(Deliverable, result.Tasks.SelectMany(t => t.Targets.Select(x => (x.AssignedUserId, t.Language, x.TargetNumber))), ActiveUsers, _actor!);
             return RedirectToPage(new { id, fromMyTasks = FromMyTasks });
         }
         catch (DbUpdateException)
@@ -131,6 +134,7 @@ public class MDTasksModel : PageModel
             if (!CanManage && (StepStatus == "Not Started" || targets.Any(t => TaskWorkflow.NextStep(t) != StepNumber)))
             { ModelState.AddModelError("", "Complete the earliest unfinished step before proceeding. Completed steps cannot be changed."); return Page(); }
         }
+        var changedAssignments = targets.Where(t => UpdateAction == "Assign" && !t.IsCancelled && t.AssignedUserId != NewAssignedUserId).ToList();
         var totalMinutes = (long)(Hours ?? 0) * 60 + (Minutes ?? 0);
         var allocation = TaskWorkflow.SplitMinutes(totalMinutes, targets.Count);
         await using var transaction = await _db.Database.BeginTransactionAsync();
@@ -161,6 +165,8 @@ public class MDTasksModel : PageModel
             TempData["SuccessMessage"] = UpdateAction == "Progress"
                 ? $"Updated {targets.Count} target(s). {TaskWorkflow.Duration(totalMinutes)} additional time distributed in total."
                 : $"Updated {targets.Count} target(s).";
+            var sender = HttpContext.RequestServices.GetService<TaskAssignmentEmailSender>();
+            if (sender != null) TempData["SuccessMessage"] = (string)TempData["SuccessMessage"]! + await sender.SendAsync(Deliverable, changedAssignments.Select(t => (t.AssignedUserId, t.Task.Language, t.TargetNumber)), ActiveUsers, _actor!);
             return RedirectToPage(new { id, fromMyTasks = FromMyTasks });
         }
         catch (DbUpdateConcurrencyException)

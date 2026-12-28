@@ -1,4 +1,4 @@
-﻿using System.ComponentModel.DataAnnotations;
+using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
 
 namespace QMSApplication.Models
@@ -13,10 +13,9 @@ namespace QMSApplication.Models
         [MaxLength(20)]
         public string RecordID { get; set; } = string.Empty;
 
-        [MaxLength(50)]
+        public long? OwningDepartmentId { get; set; }
+        [MaxLength(120)]
         public string? DepartmentName { get; set; }
-        public long? TeamId { get; set; }
-        public Team? Team { get; set; }
         public string? SNo { get; set; }
 
         public string? MilestoneName { get; set; }

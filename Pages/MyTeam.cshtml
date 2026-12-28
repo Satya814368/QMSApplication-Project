@@ -1,33 +1,29 @@
 @page
 @model QMSApplication.Pages.MyTeamModel
-@using QMSApplication.Data
 @{
     ViewData["Title"] = "My Team";
-    var leadOptions = Model.Users.Where(u => TeamSetupService.Role(u.Role) == "Team Lead").ToList();
-    var managerOptions = Model.Users.Where(u => TeamSetupService.Role(u.Role) == "Manager").ToList();
-    var memberOptions = Model.Users.Where(u => TeamSetupService.Role(u.Role) == "User").ToList();
-    var managersByTeam = Model.Managers.ToLookup(m => m.TeamId);
-    var activeMembers = Model.TeamMembers.Values.Sum(members => members.Count);
-    var leadsAssigned = Model.Teams.Count(t => t.LeadUserId.HasValue);
+    var assigned = Model.Users.Where(u => u.Lead.HasValue).ToList();
+    var bench = Model.Users.Where(u => !u.Lead.HasValue).ToList();
 }
 <div class="mt-workspace">
     <header class="mt-hero">
         <div>
             <p class="mt-eyebrow">People &amp; teams</p>
             <h1>My Team</h1>
-            <p>See who leads each team, browse the roster, and manage memberships from one place.</p>
+            <p>View departments, leadership and assigned employees.</p>
         </div>
-        <nav class="mt-jumps" aria-label="On this page">
-            @if (Model.CanManageAnyPeople)
-            {
+        @if (Model.CanAssign)
+        {
+            <nav class="mt-jumps" aria-label="On this page">
                 <a class="btn mt-hero-link" href="#team-members">Manage members</a>
-            }
-        </nav>
+                <a class="btn mt-hero-link" href="#bench-members">Bench (@bench.Count)</a>
+            </nav>
+        }
     </header>
 
-    @if (TempData["TeamSuccess"] is string message)
+    @if (TempData["RosterNotice"] is string notice)
     {
-        <div class="alert alert-success" role="status">@message</div>
+        <div class="alert alert-success" role="status">@notice</div>
     }
     @if (!ViewData.ModelState.IsValid)
     {
@@ -35,23 +31,27 @@
     }
 
     <dl class="mt-metrics" aria-label="Team overview">
-        <div><dt>Teams in your view</dt><dd>@Model.Teams.Count</dd></div>
-        <div><dt>Active roster members</dt><dd>@activeMembers</dd></div>
-        <div><dt>Teams with a lead assigned</dt><dd>@leadsAssigned <small>of @Model.Teams.Count</small></dd></div>
+        <div><dt>Departments in your view</dt><dd>@Model.Departments.Count</dd></div>
+        <div><dt>Assigned employees</dt><dd>@assigned.Count</dd></div>
+        <div><dt>Team Leads</dt><dd>@Model.Leads.Count</dd></div>
+        @if (Model.CanAssign)
+        {
+            <div><dt>Total bench employees</dt><dd>@bench.Count</dd></div>
+        }
     </dl>
 
-    @if (Model.IsManager)
+    @if (Model.IsManager || Model.Departments.Count == 0)
     {
-        <section class="mt-panel mt-padded mb-3" aria-labelledby="department-affiliations-heading">
+        <section class="mt-panel mt-padded" aria-labelledby="department-affiliations-heading">
             <h2 class="h5" id="department-affiliations-heading">Department affiliations</h2>
-            @if (Model.DepartmentAffiliations.Count == 0)
+            @if (Model.Departments.Count == 0)
             {
-                <p class="mt-muted mb-0">No department assigned. Contact an Admin to update your assignment.</p>
+                <p class="mt-muted mb-0">No department assigned. Contact an Admin.</p>
             }
             else
             {
                 <ul class="mb-0">
-                    @foreach (var department in Model.DepartmentAffiliations)
+                    @foreach (var department in Model.Departments.Values.OrderBy(n => n))
                     {
                         <li>@department</li>
                     }
@@ -63,254 +63,248 @@
     <section aria-labelledby="team-directory-heading">
         <div class="mt-section-title">
             <h2 id="team-directory-heading">Team directory</h2>
-            <p>View your assigned teams and teams visible through department scope.</p>
+            <p>Departments, their leadership and assigned employees.</p>
         </div>
-        @if (Model.Teams.Count == 0)
+        @if (Model.Departments.Count == 0)
         {
-            <div class="mt-empty mt-panel">
-                <h3>No teams to show yet</h3>
-                <p>Ask an Admin to check the department and team assignment.</p>
-            </div>
+            <div class="mt-empty mt-panel">No department assigned.</div>
         }
         <div class="mt-team-grid">
-        @foreach (var team in Model.Teams)
-        {
-            var managers = managersByTeam[team.Id].ToList();
-            var availableManagers = managerOptions.Where(u => !managers.Any(m => m.UserId == u.Id)).ToList();
-            var roster = Model.TeamMembers[team.Id];
-            <article class="mt-panel mt-team">
-                <header class="mt-card-heading">
-                    <span class="mt-monogram" aria-hidden="true">@(char.ToUpperInvariant(team.Name.FirstOrDefault()))</span>
-                    <div>
-                        <h3>@team.Name</h3>
-                        <span class="mt-chip">@(team.Department?.Name ?? "No department")</span>
-                    </div>
-                </header>
-                <dl class="mt-leadership">
-                    <div><dt>Team Lead</dt><dd>@(team.LeadUserId.HasValue ? Model.UserName(team.LeadUserId.Value) : "Not assigned")</dd></div>
-                    <div><dt>Managers</dt><dd>@(managers.Count == 0 ? "Not assigned" : string.Join(", ", managers.Select(m => Model.UserName(m.UserId))))</dd></div>
-                </dl>
-                <details class="mt-disclosure">
-                    <summary><span>Active roster</span><span class="mt-chip">@roster.Count</span></summary>
-                    @if (roster.Count == 0)
-                    {
-                        <p class="mt-muted">No active members in this team.</p>
-                    }
-                    else
-                    {
-                        <ul class="mt-roster">
-                        @foreach (var member in roster)
+            @foreach (var department in Model.Departments.OrderBy(d => d.Value))
+            {
+                var leads = Model.Leads.Where(l => l.Department == department.Key).ToList();
+                var managers = Model.Managers.Where(m => m.Department == department.Key).ToList();
+                <article class="mt-panel mt-team">
+                    <header class="mt-card-heading">
+                        <span class="mt-monogram" aria-hidden="true">@(char.ToUpperInvariant(department.Value.FirstOrDefault()))</span>
+                        <div><h3>@department.Value</h3><span class="mt-chip">Department</span></div>
+                        @if (Model.IsAdmin)
                         {
-                            <li>
-                                <span class="mt-avatar" aria-hidden="true">@(char.ToUpperInvariant(member.FullName.FirstOrDefault()))</span>
-                                <span><strong>@member.FullName</strong><small>@member.Username</small></span>
-                            </li>
+                            <button type="button" class="mt-edit-button" data-mt-open="mt-edit-@department.Key" aria-label="Edit @department.Value" title="Edit department">
+                                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9M16 4l4 4M4 16l12-12a2.8 2.8 0 0 1 4 4L8 20l-5 1z" /></svg>
+                            </button>
                         }
-                        </ul>
+                    </header>
+                    <dl class="mt-leadership">
+                        <div><dt>Managers</dt><dd>@(managers.Count == 0 ? "Not assigned" : string.Join(", ", managers.Select(m => m.Name)))</dd></div>
+                        <div><dt>Team Leads</dt><dd>@(leads.Count == 0 ? "Not assigned" : string.Join(", ", leads.Select(l => l.Name)))</dd></div>
+                    </dl>
+                    @if (leads.Count == 0)
+                    {
+                        <p class="mt-muted mt-padded">No Team Lead assigned yet.</p>
                     }
-                </details>
-                @if (Model.CanManageLeadership && !Model.CanManagePeople(team.Id))
-                {
-                    <p class="mt-muted">View only · Changing members or Team Leads requires a direct manager assignment within your primary department.</p>
-                }
-                @if (Model.CanSetLeadership(team.Id))
-                {
-                    <details class="mt-disclosure">
-                        <summary>Team settings</summary>
-                        <div class="mt-settings">
-                            <form method="post" asp-page-handler="Lead" class="mt-action">
-                                <input type="hidden" name="teamId" value="@team.Id" />
-                                <input type="hidden" name="version" value="@team.Version" />
-                                <div><label for="lead-@team.Id">Team Lead</label>
-                                    <select name="leadId" id="lead-@team.Id" class="form-select">
-                                        <option value="">No lead</option>
-                                        @foreach (var user in leadOptions)
-                                        {
-                                            long? sourceTeam = Model.LeadTeams.TryGetValue(user.Id, out var leadTeamId) ? leadTeamId : null;
-                                            if (team.LeadUserId != user.Id && !Model.CanMoveTo(user, sourceTeam, team)) { continue; }
-                                            <option value="@user.Id" selected="@(team.LeadUserId == user.Id)">@user.FullName (@user.Username)</option>
-                                        }
-                                    </select>
-                                </div>
-                                <div><label for="lead-reason-@team.Id">Transfer reason (if moving a lead)</label>
-                                    <input id="lead-reason-@team.Id" name="reason" class="form-control" maxlength="500" />
-                                </div>
-                                <button class="btn btn-outline-primary" type="submit">Save lead</button>
-                            </form>
-                            @if (Model.IsAdmin)
+                    @foreach (var lead in leads)
+                    {
+                        var roster = assigned.Where(u => u.Lead == lead.Id && u.Department == department.Key).ToList();
+                        <details class="mt-disclosure">
+                            <summary><span>@lead.Name · Assigned employees</span><span class="mt-chip">@roster.Count</span></summary>
+                            @if (roster.Count == 0)
                             {
-                                <form method="post" asp-page-handler="Department" class="mt-action">
-                                    <input type="hidden" name="teamId" value="@team.Id" />
-                                    <input type="hidden" name="version" value="@team.Version" />
-                                    <div><label for="dept-@team.Id">Department</label>
-                                        <select name="departmentId" id="dept-@team.Id" class="form-select">
-                                            <option value="">No department</option>
-                                            @foreach (var department in Model.Departments)
-                                            {
-                                                <option value="@department.Id" selected="@(team.DepartmentId == department.Id)">@department.Name</option>
-                                            }
-                                        </select>
-                                    </div>
-                                    <button class="btn btn-outline-primary" type="submit">Save department</button>
+                                <p class="mt-muted">No employees assigned.</p>
+                            }
+                            else
+                            {
+                                <ul class="mt-roster">
+                                    @foreach (var member in roster)
+                                    {
+                                        <li><span class="mt-avatar" aria-hidden="true">@(char.ToUpperInvariant(member.Name.FirstOrDefault()))</span><span><strong>@member.Name</strong><small>@member.Username</small></span></li>
+                                    }
+                                </ul>
+                            }
+                        </details>
+                    }
+                    @if (Model.IsAdmin)
+                    {
+                <dialog class="mt-edit-dialog" id="mt-edit-@department.Key" aria-labelledby="mt-edit-title-@department.Key">
+                    <header class="mt-edit-header"><h2 class="h5" id="mt-edit-title-@department.Key">Edit department - @department.Value</h2><button type="button" class="btn btn-outline-secondary" data-mt-close aria-label="Close">&#215;</button></header>
+                    <p class="mt-muted mt-edit-note">Only approved, active profiles with the matching role and no department assignment can be added. Removed leaders retain their role but lose their department assignment. Removed Team Leads' employees return to Bench; replacement transfers their members.</p>
+                    <div class="mt-leadership-editor">
+                    @foreach (var role in new[] { "Manager", "Team Lead" })
+                    {
+                        var candidates = role == "Manager" ? Model.AvailableManagers : Model.AvailableLeads;
+                        var leaders = (role == "Manager" ? Model.Managers : Model.Leads).Where(u => u.Department == department.Key).ToList();
+                        <div class="mt-leadership-role"><h3 class="h6">@role</h3>
+                        <p>@(leaders.Count == 0 ? "Not assigned" : string.Join(", ", leaders.Select(u => u.Name)))</p>
+                        @foreach (var leader in leaders)
+                        {
+                            <form method="post" asp-page-handler="RemoveLeadership" class="d-flex align-items-center justify-content-between gap-2 mb-2" onsubmit="return confirm('Remove this leader from the department? Their role is retained. Assigned members return to Bench.');">
+                                <input type="hidden" name="departmentId" value="@department.Key" />
+                                <input type="hidden" name="leaderId" value="@leader.Id" />
+                                <input type="hidden" name="role" value="@role" />
+                                <input type="hidden" name="version" value="@leader.Version" />
+                                <span>@leader.Name</span>
+                                <button type="submit" class="btn btn-sm btn-outline-danger">Remove</button>
+                            </form>
+                        }
+                        @if (candidates.Count > 0)
+                        {
+                            @foreach (var previous in leaders.Select(u => (QMSApplication.Pages.MyTeamModel.Person?)u).Prepend(null))
+                            {
+                                <form method="post" asp-page-handler="Leadership" class="mt-action" onsubmit="return confirm('Change leadership? Replaced leaders retain their role but lose their department assignment.');">
+                                    <input type="hidden" name="departmentId" value="@department.Key" />
+                                    <input type="hidden" name="role" value="@role" />
+                                    <input type="hidden" name="previousId" value="@(previous?.Id)" />
+                                    <input type="hidden" name="previousVersion" value="@(previous?.Version)" />
+                                    <input type="hidden" name="candidateVersion" />
+                                    <div><label>@(previous == null ? "Add " + role : "Replace " + previous.Name)</label>
+                                    <select name="candidateId" class="form-select" required onchange="this.form.elements.candidateVersion.value=this.selectedOptions[0].dataset.version || ''">
+                                        <option value="">Select @role</option>
+                                        @foreach (var candidate in candidates)
+                                        {
+                                            <option value="@candidate.Id" data-version="@candidate.Version">@candidate.Name (@candidate.Username)</option>
+                                        }
+                                    </select></div>
+                                    <button type="submit" class="btn btn-outline-primary">@(previous == null ? "Add" : "Replace")</button>
                                 </form>
-                                @if (availableManagers.Count > 0)
+                            }
+                        }
+                        else { <p class="mt-muted">No available @role profiles. Assign the role in Manage Users and leave the department unassigned to select here.</p> }
+                        </div>
+                    }
+                    </div>
+                </dialog>
+                    }
+                </article>
+            }
+        </div>
+    </section>
+
+    @if (Model.CanAssign)
+    {
+        <section class="mt-panel mt-members" id="team-members" aria-labelledby="team-members-heading" data-mt-section>
+            <div class="mt-section-title mt-padded">
+                <h2 id="team-members-heading">Manage members <span class="mt-chip">@assigned.Count</span></h2>
+                <p>Reassign employees to another Team Lead in their department, or return them to Bench.</p>
+            </div>
+            @if (assigned.Count == 0)
+            {
+                <p class="mt-muted mt-padded">No assigned members. Assign employees from the Bench section.</p>
+            }
+            else
+            {
+                <div class="mt-filters mt-single-filter" data-mt-filters hidden>
+                    <div><label for="member-search">Search members</label><input type="search" id="member-search" class="form-control" data-mt-query placeholder="Name, username, department or Team Lead" /></div>
+                    <button class="btn btn-outline-secondary" type="button" data-mt-reset>Clear</button>
+                    <p class="mt-result-count" data-mt-count role="status"></p>
+                </div>
+                <p class="mt-empty mt-muted" data-mt-empty hidden>No members match your search.</p>
+                <div class="mt-member-list">
+                    @foreach (var user in assigned)
+                    {
+                        var leadOptions = Model.Leads.Where(l => l.Department == user.Department).ToList();
+                        var currentLead = leadOptions.FirstOrDefault(l => l.Id == user.Lead);
+                        var department = Model.Departments.GetValueOrDefault(user.Department, "Unavailable department");
+                        <details class="mt-member" data-mt-member data-department="@user.Department">
+                            <summary>
+                                <span class="mt-member-identity">
+                                    <span class="mt-avatar" aria-hidden="true">@(char.ToUpperInvariant(user.Name.FirstOrDefault()))</span>
+                                    <span data-mt-search><strong>@user.Name</strong><small>@user.Username · @user.Email</small></span>
+                                </span>
+                                <span class="mt-membership">
+                                    <span class="mt-chip" data-mt-search>@(currentLead?.Name ?? "Unavailable Team Lead")</span>
+                                    <small data-mt-search>@department</small>
+                                </span>
+                                <span class="mt-member-label">Manage</span>
+                            </summary>
+                            <div class="mt-member-actions">
+                                @if (leadOptions.Any(l => l.Id != user.Lead))
                                 {
-                                    <form method="post" asp-page-handler="Manager" class="mt-action">
-                                        <input type="hidden" name="teamId" value="@team.Id" />
-                                        <input type="hidden" name="version" value="@team.Version" />
-                                        <div><label for="manager-@team.Id">Add Manager</label>
-                                            <select name="managerId" id="manager-@team.Id" class="form-select" required>
-                                                <option value="">Select Manager</option>
-                                                @foreach (var user in availableManagers)
+                                    <form method="post" asp-page-handler="Assign" class="mt-action">
+                                        <input type="hidden" name="userId" value="@user.Id" />
+                                        <input type="hidden" name="version" value="@user.Version" />
+                                        <div>
+                                            <label for="destination-@user.Id">Destination Team Lead</label>
+                                            <select name="leadId" id="destination-@user.Id" class="form-select" required>
+                                                <option value="">Select Team Lead</option>
+                                                @foreach (var lead in leadOptions.Where(l => l.Id != user.Lead))
                                                 {
-                                                    <option value="@user.Id">@user.FullName (@user.Username)</option>
+                                                    <option value="@lead.Id">@lead.Name (@lead.Username)</option>
                                                 }
                                             </select>
                                         </div>
-                                        <button class="btn btn-outline-primary" type="submit">Assign Manager</button>
+                                        <button class="btn btn-outline-primary" type="submit">Transfer member</button>
                                     </form>
                                 }
                                 else
                                 {
-                                    <p class="mt-muted">No additional active Managers to assign.</p>
+                                    <p class="mt-muted">No other active Team Lead in this department.</p>
                                 }
-                                @if (managers.Count > 0)
-                                {
-                                    <p class="mt-muted">Removing a team manager blocks member and Team Lead changes for this team. Department affiliation and any separate department visibility remain.</p>
-                                }
-                                @foreach (var manager in managers)
-                                {
-                                    <form method="post" asp-page-handler="Manager" class="mt-remove-manager">
-                                        <input type="hidden" name="teamId" value="@team.Id" />
-                                        <input type="hidden" name="managerId" value="@manager.UserId" />
-                                        <input type="hidden" name="remove" value="true" />
-                                        <input type="hidden" name="version" value="@team.Version" />
-                                        <button class="btn btn-sm btn-outline-danger" type="submit">Remove Manager: @Model.UserName(manager.UserId)</button>
-                                    </form>
-                                }
-                            }
-                        </div>
-                    </details>
-                }
-                @if (Model.CanDeleteTeam(team.Id))
-                {
-                    <details class="mt-disclosure mt-delete-panel" open="@(Model.DeletingTeamId == team.Id)">
-                        <summary>Delete team</summary>
-                        @if (Model.TeamHasWork(team.Id))
-                        {
-                            <p class="mt-muted">This team owns deliverables. It cannot be deleted while those records are linked.</p>
-                        }
-                        else
-                        {
-                            @if (Model.IsAdmin)
-                            {
-                                <p class="mt-muted">This removes the roster and leadership links and clears matching departments for members and the team lead. User accounts and audit history are kept.</p>
-                            }
-                            else
-                            {
-                                <p class="mt-muted">This removes the roster and leadership links. Employees keep their departments, and audit history is kept.</p>
-                            }
-                            <form method="post" asp-page-handler="DeleteTeam" class="mt-action">
-                                <input type="hidden" name="teamId" value="@team.Id" />
-                                <input type="hidden" name="version" value="@team.Version" />
-                                <div><label for="delete-team-@team.Id">Type @team.Name to confirm</label><input id="delete-team-@team.Id" name="confirmation" class="form-control" required maxlength="120" autocomplete="off" /></div>
-                                <div><label for="delete-team-reason-@team.Id">Deletion reason</label><input id="delete-team-reason-@team.Id" name="reason" class="form-control" required maxlength="500" /></div>
-                                <button class="btn btn-outline-danger" type="submit">Permanently delete team</button>
-                            </form>
-                        }
-                    </details>
-                }
-            </article>
-        }
-        </div>
-    </section>
+                                <form method="post" asp-page-handler="Assign" class="mt-unassign">
+                                    <input type="hidden" name="userId" value="@user.Id" />
+                                    <input type="hidden" name="version" value="@user.Version" />
+                                    <input type="hidden" name="leadId" value="0" />
+                                    <button class="btn btn-outline-danger" type="submit">Move to Bench</button>
+                                </form>
+                            </div>
+                        </details>
+                    }
+                </div>
+            }
+        </section>
 
-    @if (Model.CanManageAnyPeople)
-    {
-        <section class="mt-panel mt-members" id="team-members" aria-labelledby="team-members-heading">
+        <section class="mt-panel mt-members mt-bench" id="bench-members" aria-labelledby="bench-members-heading" data-mt-section>
             <div class="mt-section-title mt-padded">
-                <h2 id="team-members-heading">Manage members</h2>
-                @if (Model.IsAdmin)
-                {
-                    <p>Assign, transfer, or unassign active User accounts. Unassigning clears the account department when it matches the team's department.</p>
-                }
-                else
-                {
-                    <p>Manage team memberships for employees already assigned to the team's department. Only an Admin can change an employee's department.</p>
-                }
+                <h2 id="bench-members-heading">Bench <span class="mt-chip mt-bench-chip">@bench.Count</span></h2>
+                <p>Approved employees assigned to a department who are waiting for a Team Lead.</p>
             </div>
-            @if (memberOptions.Count == 0)
+            @if (bench.Count == 0)
             {
-                <p class="mt-muted mt-padded">No active users are available in your scope. An Admin can assign employees to a department in Manage Users.</p>
+                <p class="mt-muted mt-padded">No employees on Bench.</p>
             }
             else
             {
-                <div class="mt-filters" data-mt-filters hidden>
-                    <div><label for="member-search">Search members</label><input type="search" id="member-search" class="form-control" placeholder="Name, username, or team" /></div>
-                    <div><label for="member-status">Membership</label>
-                        <select id="member-status" class="form-select">
-                            <option value="">All members</option><option value="assigned">Assigned</option><option value="unassigned">Unassigned</option>
-                        </select>
-                    </div>
+                <div class="mt-filters mt-single-filter" data-mt-filters hidden>
+                    @if (Model.IsAdmin)
+                    {
+                        <div><label for="bench-department">Department</label><select id="bench-department" class="form-select" data-mt-department><option value="">All departments</option>
+                        @foreach (var d in Model.Departments.OrderBy(d => d.Value)) { <option value="@d.Key">@d.Value</option> }
+                        </select></div>
+                    }
+                    <div><label for="bench-search">Search Bench employees</label><input type="search" id="bench-search" class="form-control" data-mt-query placeholder="Name, username or department" /></div>
                     <button class="btn btn-outline-secondary" type="button" data-mt-reset>Clear</button>
                     <p class="mt-result-count" data-mt-count role="status"></p>
                 </div>
-                <p class="mt-empty mt-muted" data-mt-empty hidden>No members match these filters.</p>
+                <p class="mt-empty mt-muted" data-mt-empty hidden>No Bench employees match your search.</p>
                 <div class="mt-member-list">
-                @foreach (var user in memberOptions)
-                {
-                    long? source = Model.Memberships.TryGetValue(user.Id, out var sourceId) ? sourceId : null;
-                    var currentTeam = source.HasValue
-                        ? (Model.IsManager && !Model.Teams.Any(t => t.Id == source.Value)
-                            ? "Team outside your scope"
-                            : Model.TeamNames.GetValueOrDefault(source.Value, "Unavailable"))
-                        : "No team";
-                    var targets = Model.Teams.Where(t => (t.Id != source || t.DepartmentId != user.DepartmentId) && Model.CanMoveTo(user, source, t)).ToList();
-                    var canRemove = source.HasValue && Model.CanRemoveMember(user, source.Value);
-                    <details class="mt-member" data-mt-member data-membership="@(source.HasValue ? "assigned" : "unassigned")">
-                        <summary>
-                            <span class="mt-member-identity">
-                                <span class="mt-avatar" aria-hidden="true">@(char.ToUpperInvariant(user.FullName.FirstOrDefault()))</span>
-                                <span data-mt-search><strong>@user.FullName</strong> <small>@user.Username</small></span>
-                            </span>
-                            <span class="mt-chip" data-mt-search title="Team membership">@currentTeam</span>
-                            <span class="mt-member-label">Manage</span>
-                        </summary>
-                        <div class="mt-member-actions">
-                            @if (targets.Count > 0)
-                            {
-                                <form method="post" asp-page-handler="Member" class="mt-move">
-                                    <input type="hidden" name="memberId" value="@user.Id" />
-                                    <input type="hidden" name="expectedSourceId" value="@source" />
-                                    <div><label for="destination-@user.Id">Destination team</label>
-                                        <select name="destinationId" id="destination-@user.Id" class="form-select" required>
-                                            <option value="">Select team</option>
-                                            @foreach (var team in targets)
-                                            {
-                                                <option value="@team.Id">@team.Name · @(team.Department?.Name ?? "No department")</option>
-                                            }
-                                        </select>
-                                    </div>
-                                    <div><label for="move-reason-@user.Id">@(source.HasValue ? "Transfer reason" : "Reason (optional)")</label><input id="move-reason-@user.Id" name="reason" class="form-control" maxlength="500" required="@source.HasValue" /></div>
-                                    <button class="btn btn-outline-primary" type="submit">@(source.HasValue ? "Transfer member" : "Assign member")</button>
-                                </form>
-                            }
-                            @if (canRemove)
-                            {
-                                <form method="post" asp-page-handler="Remove" class="mt-action mt-unassign">
-                                    <input type="hidden" name="memberId" value="@user.Id" />
-                                    <input type="hidden" name="expectedTeamId" value="@source" />
-                                    <div><label for="remove-reason-@user.Id">Reason for unassigning</label><input id="remove-reason-@user.Id" name="reason" class="form-control" required maxlength="500" /></div>
-                                    <button class="btn btn-outline-danger" type="submit">Unassign member</button>
-                                </form>
-                            }
-                            @if (targets.Count == 0 && !canRemove)
-                            {
-                                <p class="mt-muted">No membership changes are available for this account.</p>
-                            }
-                        </div>
-                    </details>
-                }
+                    @foreach (var user in bench)
+                    {
+                        var leadOptions = Model.Leads.Where(l => l.Department == user.Department).ToList();
+                        var department = Model.Departments.GetValueOrDefault(user.Department, "Unavailable department");
+                        <details class="mt-member" data-mt-member data-department="@user.Department">
+                            <summary>
+                                <span class="mt-member-identity">
+                                    <span class="mt-avatar" aria-hidden="true">@(char.ToUpperInvariant(user.Name.FirstOrDefault()))</span>
+                                    <span data-mt-search><strong>@user.Name</strong><small>@user.Username · @user.Email</small></span>
+                                </span>
+                                <span class="mt-membership"><span class="mt-chip mt-bench-chip">Bench</span><small data-mt-search>@department</small></span>
+                                <span class="mt-member-label">Assign</span>
+                            </summary>
+                            <div class="mt-member-actions">
+                                @if (leadOptions.Count == 0)
+                                {
+                                    <p class="mt-muted">No active Team Lead in this department. Ask an Admin to assign one.</p>
+                                }
+                                else
+                                {
+                                    <form method="post" asp-page-handler="Assign" class="mt-action">
+                                        <input type="hidden" name="userId" value="@user.Id" />
+                                        <input type="hidden" name="version" value="@user.Version" />
+                                        <div>
+                                            <label for="bench-lead-@user.Id">Team Lead</label>
+                                            <select name="leadId" id="bench-lead-@user.Id" class="form-select" required>
+                                                <option value="">Select Team Lead</option>
+                                                @foreach (var lead in leadOptions)
+                                                {
+                                                    <option value="@lead.Id">@lead.Name (@lead.Username)</option>
+                                                }
+                                            </select>
+                                        </div>
+                                        <button class="btn btn-outline-primary" type="submit">Assign member</button>
+                                    </form>
+                                }
+                            </div>
+                        </details>
+                    }
                 </div>
             }
         </section>
@@ -322,20 +316,20 @@
             <summary><span>Team activity</span><span class="mt-chip">Latest @Model.Audits.Count · UTC</span></summary>
             @if (Model.Audits.Count == 0)
             {
-                <p class="mt-muted">No team changes recorded yet.</p>
+                <p class="mt-muted">No Team Lead assignment changes recorded yet.</p>
             }
             else
             {
                 <ul class="mt-timeline">
-                @foreach (var audit in Model.Audits)
-                {
-                    <li>
-                        <details>
-                            <summary><strong>@audit.Action</strong><span>@audit.Username · @audit.TimestampUtc.ToString("yyyy-MM-dd HH:mm:ss") UTC</span></summary>
-                            <pre>@audit.DetailsJson</pre>
-                        </details>
-                    </li>
-                }
+                    @foreach (var audit in Model.Audits)
+                    {
+                        <li>
+                            <details>
+                                <summary><strong>@audit.Action</strong><span>@audit.Username · @audit.TimestampUtc.ToString("yyyy-MM-dd HH:mm:ss") UTC</span></summary>
+                                <pre>@audit.DetailsJson</pre>
+                            </details>
+                        </li>
+                    }
                 </ul>
             }
         </details>

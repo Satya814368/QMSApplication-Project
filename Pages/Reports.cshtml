@@ -36,7 +36,7 @@ else
                 <div class="mr-field">
                     <label for="mr-lead">Team Lead</label>
                     <select class="form-select" id="mr-lead" name="leadId" data-filter-reset="employeeId">
-                        <option value="">All Teams</option>
+                        <option value="">All Team Leads</option>
                         @foreach (var lead in Model.Leads)
                         {
                             <option value="@lead.Id" selected="@(lead.Id == Model.LeadId ? "selected" : null)">@lead.Name</option>

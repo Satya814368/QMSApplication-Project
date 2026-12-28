@@ -251,12 +251,11 @@ public class DepartmentAndTimerTests
 
         var http = new DefaultHttpContext();
         http.Items[typeof(AccessService)] = manager;
-        var page = new MyTeamModel(db, setup) { PageContext = new PageContext { HttpContext = http } };
+        var page = new MyTeamModel(db) { PageContext = new PageContext { HttpContext = http } };
         page.TempData = new TempDataDictionary(http, new TestNotices());
         await page.OnGetAsync();
-        Assert.False(page.CanSetLeadership(team.Id));
-        Assert.False(page.CanManagePeople(team.Id));
-        Assert.True(page.CanSetLeadership(otherTeam.Id));
+        Assert.True(page.CanAssign);
+        Assert.DoesNotContain(page.Users, x => !page.Departments.ContainsKey(x.Department));
 
         Assert.Equal(lead.Id, (await db.Teams.SingleAsync(t => t.Id == team.Id)).LeadUserId);
         Assert.Equal(team.Id, (await db.TeamMemberships.SingleAsync()).TeamId);
@@ -294,18 +293,11 @@ public class DepartmentAndTimerTests
         var setup = new TeamSetupService(db);
         var http = new DefaultHttpContext();
         http.Items[typeof(AccessService)] = manager;
-        var page = new MyTeamModel(db, setup) { PageContext = new PageContext { HttpContext = http } };
+        var page = new MyTeamModel(db) { PageContext = new PageContext { HttpContext = http } };
         await page.OnGetAsync();
-        Assert.Equal(new[] { "Labelling", "FSW" }, page.DepartmentAffiliations);
-        Assert.Equal((await new ProfileService(db).Load(manager)).DepartmentAffiliations.ToArray(),
-            page.DepartmentAffiliations.ToArray());
-        Assert.Equal(new[] { own.Id, foreign.Id }.OrderBy(id => id), page.Teams.Select(t => t.Id).OrderBy(id => id));
-        Assert.False(page.CanManagePeople(foreign.Id));
-        Assert.Contains(page.Users, u => u.Id == local.Id);
-        Assert.DoesNotContain(page.Users, u => u.Id == unassigned.Id || u.Id == remote.Id);
-        Assert.Empty(page.TeamMembers[own.Id]);
-        Assert.Equal(remoteRosterMember.Id, Assert.Single(page.TeamMembers[foreign.Id]).Id);
-        Assert.False(page.CanMoveTo(local, null, foreign));
+        Assert.Equal("Labelling", Assert.Single(page.Departments.Values));
+        Assert.Equal(local.Id, Assert.Single(page.Users).Id);
+        Assert.Equal(lead.Id, Assert.Single(page.Leads).Id);
         Assert.Empty(await setup.VisiblePeople(noDepartmentManager).ToListAsync());
 
         Assert.NotNull(await setup.MoveMember(manager.Username, unassigned.Id, own.Id, null, null));

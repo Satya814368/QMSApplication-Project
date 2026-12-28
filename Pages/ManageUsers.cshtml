@@ -66,7 +66,9 @@
                     <summary class="mu-directory-grid mu-account-summary">
                         <span class="mu-identity"><span class="mu-avatar" aria-hidden="true">@char.ToUpperInvariant(display.FirstOrDefault())</span><span><strong>@display</strong><small>@("@" + user.Username)</small></span></span>
                         <span class="mu-cell"><small>Role</small><span>@AccessService.Role(user)</span></span>
-                        <span class="mu-cell"><small>Department</small><span>@dept</span></span>
+                        <span class="mu-cell"><small>Department</small><span>@dept</span>
+                            @if (user.IsApproved && user.IsActive && user.DepartmentId.HasValue && AccessService.Role(user) == "User")
+                            { <small>@(user.TeamLeadId.HasValue ? "Assigned" : "Bench")</small> }</span>
                         <span class="mu-status" data-tone="@status.ToLowerInvariant()"><span class="mu-dot" aria-hidden="true"></span>@(status == "Pending" ? "Pending approval" : status)</span>
                         <span class="mu-edit-label">Manage <span aria-hidden="true">⌄</span></span>
                     </summary>
@@ -81,7 +83,7 @@
                                 <option value="">Unassigned</option>
                                 @foreach (var department in Model.Departments) { <option value="@department.Id" selected="@(department.Id == user.DepartmentId)">@department.Name</option> }
                             </select></div>
-                            <div class="mu-access"><span>Account access</span><label><input type="checkbox" name="approved" value="true" checked="@user.IsApproved" /> Approved</label><label><input type="checkbox" name="active" value="true" checked="@user.IsActive" /> Active</label><label><input type="checkbox" name="departmentScope" value="true" checked="@user.ManagerDepartmentScope" /> Manager: department-wide work access</label><small>This option does not grant permission to change a team’s roster or Team Lead. Department affiliation is kept separately.</small></div>
+                            <div class="mu-access"><span>Account access</span><label><input type="checkbox" name="approved" value="true" checked="@user.IsApproved" /> Approved</label><label><input type="checkbox" name="active" value="true" checked="@user.IsActive" /> Active</label><small>Select a department, then check Approved and Active. New users start on the Bench. Managers can manage their department.</small></div>
                             <div class="mu-save"><div><label for="reason-@user.Id">Reason for change</label><input id="reason-@user.Id" name="reason" class="form-control" required maxlength="500" placeholder="For example, approved by department lead" /></div><button class="btn btn-primary" type="submit">Save account</button></div>
                         </form>
                         <details class="mu-danger" open="@(Model.DeletingUserId == user.Id)"><summary>Delete unused account</summary>
@@ -107,27 +109,22 @@
     <section id="department-management" class="mu-panel mu-secondary" aria-labelledby="department-heading">
         <div class="mu-section-head"><div><h2 id="department-heading">Departments</h2><p>Add or delete departments.</p></div><span class="mu-count">@Model.Departments.Count configured</span></div>
         <div class="mu-secondary-body">
-            <p>Deleting a department clears its user and team affiliations and department-wide access. Teams, user accounts, work and audit history are kept.</p>
+            <p>Deleting a department clears employee affiliations and department-wide access. Departments owning deliverables cannot be deleted. User accounts and audit history are kept.</p>
             <form method="post" asp-page="/ManageUsers" asp-page-handler="Department" asp-all-route-data="filters" class="mu-add-department">
                 <div><label for="new-department">New department name</label><input id="new-department" name="name" class="form-control" required maxlength="120" /></div><button class="btn btn-primary" type="submit">Add department</button>
             </form>
             @foreach (var department in Model.Departments)
             {
                 var userCount = Model.DepartmentUserCounts.GetValueOrDefault(department.Id);
-                var teamCount = Model.DepartmentTeamCounts.GetValueOrDefault(department.Id);
-                var inUse = userCount > 0 || teamCount > 0;
+                var inUse = userCount > 0;
                 <details class="mu-department" open="@(Model.DeletingDepartmentId == department.Id)">
-                    <summary>@department.Name <span>· @userCount user(s) · @teamCount team(s) · Delete department</span></summary>
+                    <summary>@department.Name <span>· @userCount user(s) · Delete department</span></summary>
                     @if (inUse)
                     {
                         <p>You can move these assignments first, or clear them when deleting. The user count includes inactive accounts.</p>
                         @if (userCount > 0)
                         {
                             <a class="btn btn-sm btn-outline-secondary" asp-page="/ManageUsers" asp-route-DepartmentFilter="@department.Id">View assigned users</a>
-                        }
-                        @if (teamCount > 0)
-                        {
-                            <a class="btn btn-sm btn-outline-secondary" asp-page="/MyTeam">Manage teams</a>
                         }
                     }
                     <form method="post" asp-page="/ManageUsers" asp-page-handler="DeleteDepartment" asp-all-route-data="filters" class="mu-confirm" onsubmit="return confirm('Permanently delete this department?');">

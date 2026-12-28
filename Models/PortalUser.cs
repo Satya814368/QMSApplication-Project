@@ -23,6 +23,7 @@ namespace QMSApplication.Models
         public bool IsApproved { get; set; } = true;
         public Guid SecurityStamp { get; set; } = Guid.NewGuid();
         public Guid Version { get; set; } = Guid.NewGuid();
+        public long? TeamLeadId { get; set; }
         public long? DepartmentId { get; set; }
         public Department? Department { get; set; }
         public bool ManagerDepartmentScope { get; set; }

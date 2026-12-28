@@ -57,7 +57,7 @@ public class ImportUsersModel : PageModel
                 count++;
             }
 
-            _db.TeamAuditEvents.Add(new TeamAuditEvent { TimestampUtc = DateTime.UtcNow, Username = HttpContext.Session.GetString("Username")!, Action = "Pending users imported", DetailsJson = System.Text.Json.JsonSerializer.Serialize(new { Count = count }) });
+            _db.ApplicationAuditEvents.Add(new ApplicationAuditEvent { TimestampUtc = DateTime.UtcNow, Username = HttpContext.Session.GetString("Username")!, Action = "Pending users imported", DetailsJson = System.Text.Json.JsonSerializer.Serialize(new { Count = count }) });
             await _db.SaveChangesAsync();
             await tx.CommitAsync();
             Message = $"{count} pending accounts imported. Approve roles in Manage Users, then issue reset links to set passwords. Excel roles/passwords are not imported.";
